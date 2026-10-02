@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Support\Interop\ClinicalExchangeFactoryResolver;
+use App\Support\Interop\Decorators\EnvelopeSealer;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -27,6 +28,11 @@ class StoreClinicalExportRequest extends FormRequest
         return [
             'standard' => ['required', 'string', Rule::in(ClinicalExchangeFactoryResolver::supportedStandards())],
             'patient_id' => ['sometimes', 'nullable', 'integer', 'exists:users,id'],
+
+            // Sellos opcionales (patrón Decorator). El ORDEN del arreglo es
+            // significativo: firmar y luego cifrar no es lo mismo que al revés.
+            'seals' => ['sometimes', 'array', 'max:3'],
+            'seals.*' => ['string', Rule::in(EnvelopeSealer::supported())],
         ];
     }
 
@@ -38,6 +44,7 @@ class StoreClinicalExportRequest extends FormRequest
         return [
             'standard.required' => 'Debe indicarse el estándar de intercambio.',
             'standard.in' => 'El estándar indicado no está soportado.',
+            'seals.*.in' => 'El sello indicado no está soportado.',
         ];
     }
 }

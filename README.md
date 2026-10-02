@@ -2057,6 +2057,635 @@ clara: `DeviceReadingFactory` normaliza payloads que **nosotros** diseñamos
 trabaja con formatos que **vienen impuestos**. Por eso conviven sin solaparse.
 
 
+## Patrón de Diseño: Composite
+
+### ¿Por qué Composite en este proyecto?
+
+Los objetivos del proyecto incluyen la gestión de **tratamientos**. Los
+diagnósticos ya estaban estructurados con CIE-10, pero el tratamiento era un
+campo de texto libre más una lista plana de prescripciones.
+
+Un tratamiento real no es plano. Un protocolo de hipertensión resistente es
+*fase de inducción* → *fase de ajuste* → *fase de mantenimiento*, y cada fase
+contiene medicamentos, controles y educación al paciente. Fases que contienen
+pasos, y fases que pueden contener otras fases.
+
+Y las preguntas que importan son **agregadas**: ¿cuánto dura el tratamiento
+completo? ¿cuántos pasos tiene? ¿qué medicamentos lleva en total? Sin una
+interfaz común entre hojas y ramas, cada respuesta exigiría recorrer el árbol a
+mano comprobando en cada nivel si lo que se tiene delante es un paso o un grupo
+—y habría que escribir ese recorrido otra vez para cada operación nueva—.
+
+### El problema que realmente resuelve
+
+> **El riesgo de interacción no está en ningún paso individual. Está en el árbol
+> completo.**
+
+En el protocolo de HTA resistente el losartán está en la fase 1 y la
+espironolactona en la fase 2. Juntos son riesgo de hiperpotasemia grave. Mirando
+paso por paso no se ve; mirando fase por fase tampoco.
+
+`medications()` sobre la raíz recorre todo el árbol y devuelve la lista completa,
+y esa lista va al verificador de interacciones del patrón Adapter. El resultado
+es un hallazgo clínico que el sistema **no podía producir** antes: *«este
+protocolo tiene una interacción grave entre la fase 1 y la fase 2»*.
+
+### Casos de uso concretos
+
+*1. Protocolos de tratamiento (implementado)*
+Fases y pasos componen un árbol que responde duración, pasos y medicamentos de
+forma agregada, y que se verifica completo contra la fuente de interacciones.
+
+*2. El expediente clínico como documento*
+Historia → episodios → atenciones → secciones. Cada nodo sabe exportarse, y
+exportar la raíz exporta el expediente entero.
+
+*3. Catálogo CIE-10 jerárquico*
+Capítulo → grupo → categoría → subcategoría. Contar diagnósticos en un capítulo
+es sumar lo de sus descendientes, útil para el reporte de RIPS.
+
+### SEMANA 8 - PATRON DE DISEÑO COMPOSITE
+
+## Diagrama UML
+
+```mermaid
+classDiagram
+    direction TB
+
+    class TreatmentComponent {
+        <<interface Component>>
+        +label() string
+        +kind() string
+        +durationDays() int
+        +medications() List~string~
+        +stepCount() int
+        +toArray() array
+    }
+
+    class MedicationStep {
+        <<Leaf>>
+        -activeIngredient string
+        -dose string
+        -frequency string
+        -durationDays int
+        +medications() List~string~
+    }
+
+    class ProcedureStep {
+        <<Leaf>>
+        -description string
+        -onDay int
+        +medications() List~string~
+    }
+
+    class EducationStep {
+        <<Leaf>>
+        -topic string
+        +durationDays() int
+        +medications() List~string~
+    }
+
+    class TreatmentPhase {
+        <<Composite — paralelo>>
+        -children List~TreatmentComponent~
+        +add(components) self
+        +children() List~TreatmentComponent~
+        +durationDays() int
+        +medications() List~string~
+        +stepCount() int
+    }
+
+    class TreatmentProtocol {
+        <<Composite raíz — secuencial>>
+        -key string
+        -children List~TreatmentComponent~
+        +add(components) self
+        +durationDays() int
+        +medications() List~string~
+        +summary() array
+    }
+
+    class TreatmentProtocolCatalog {
+        +get(key) TreatmentProtocol
+        +has(key) bool
+        +keys() array
+        +summaries() array
+    }
+
+    class DrugInteractionChecker {
+        <<Adapter — Target>>
+        +check(activeIngredients) InteractionReport
+    }
+
+    class TreatmentProtocolController {
+        <<cliente>>
+        +index() JsonResponse
+        +show(key) JsonResponse
+        +safetyCheck(request, key) JsonResponse
+    }
+
+    TreatmentComponent <|.. MedicationStep
+    TreatmentComponent <|.. ProcedureStep
+    TreatmentComponent <|.. EducationStep
+    TreatmentComponent <|.. TreatmentPhase
+    TreatmentComponent <|.. TreatmentProtocol
+
+    TreatmentPhase o-- "0..n" TreatmentComponent : contiene
+    TreatmentProtocol o-- "0..n" TreatmentComponent : contiene
+
+    TreatmentProtocolCatalog ..> TreatmentProtocol : compone el árbol
+    TreatmentProtocolController ..> TreatmentProtocolCatalog
+    TreatmentProtocolController ..> DrugInteractionChecker : verifica medications() del árbol
+```
+
+La relación que define el patrón es la **agregación recursiva**: los dos
+compuestos contienen `TreatmentComponent`, que es la interfaz que ellos mismos
+implementan. De ahí sale la profundidad arbitraria sin escribir una sola línea de
+recursión explícita — y de ahí sale que un `TreatmentProtocol` entero pueda
+colgarse como hijo de una fase de otro protocolo.
+
+Nótese que `add()` **no** está en `TreatmentComponent`: es la variante *segura*
+del patrón. Gestionar hijos sólo tiene sentido en un compuesto, y declararlo en
+la interfaz común obligaría a cada hoja a implementar un método que no puede
+cumplir salvo lanzando excepciones. Se pierde algo de transparencia y se gana que
+el sistema de tipos impida el error.
+
+## ¿ Donde de usa ?
+
+> **Implementación:** el patrón composite está implementado en la interfaz
+> `TreatmentComponent`
+> (`backend/app/Support/Treatments/Contracts/TreatmentComponent.php`), las tres
+> hojas (`MedicationStep`, `ProcedureStep`, `EducationStep`) y los dos compuestos
+> (`TreatmentPhase`, `TreatmentProtocol`). Se usa desde
+> `TreatmentProtocolController`.
+
+El **Component** común a hojas y ramas:
+
+```php
+interface TreatmentComponent
+{
+    public function label(): string;
+    public function kind(): string;
+    public function durationDays(): int;
+
+    /** @return list<string> */
+    public function medications(): array;
+
+    public function stepCount(): int;
+}
+```
+
+Una **hoja** responde por sí misma, sin hijos que agregar:
+
+```php
+final class MedicationStep implements TreatmentComponent
+{
+    public function durationDays(): int
+    {
+        return $this->durationDays;
+    }
+
+    public function medications(): array
+    {
+        return [$this->activeIngredient];
+    }
+
+    public function stepCount(): int
+    {
+        return 1;
+    }
+}
+```
+
+El **compuesto** recolecta de su descendencia. La recursión no está escrita: sale
+de que el hijo —sea hoja o subfase— responde al mismo método.
+
+```php
+final class TreatmentPhase implements TreatmentComponent
+{
+    /** @var list<TreatmentComponent> */
+    private array $children = [];
+
+    /** Acepta cualquier componente: un paso y una subfase entran por igual. */
+    public function add(TreatmentComponent ...$components): self
+    {
+        foreach ($components as $component) {
+            $this->children[] = $component;
+        }
+
+        return $this;
+    }
+
+    /** Agregación por MÁXIMO: los pasos de una fase corren en paralelo. */
+    public function durationDays(): int
+    {
+        $duraciones = array_map(fn ($hijo) => $hijo->durationDays(), $this->children);
+
+        return $duraciones === [] ? 0 : max($duraciones);
+    }
+
+    public function medications(): array
+    {
+        $principios = [];
+
+        foreach ($this->children as $hijo) {
+            $principios = [...$principios, ...$hijo->medications()];
+        }
+
+        return array_values(array_unique($principios));
+    }
+}
+```
+
+Y el **compuesto raíz** agrega distinto, porque sus fases van en secuencia:
+
+```php
+final class TreatmentProtocol implements TreatmentComponent
+{
+    /** Agregación por SUMA: primero inducir, después ajustar, después mantener. */
+    public function durationDays(): int
+    {
+        return array_sum(array_map(fn ($hijo) => $hijo->durationDays(), $this->children));
+    }
+}
+```
+
+El árbol se arma componiendo objetos, y su estructura se lee en la indentación:
+
+```php
+(new TreatmentProtocol('hta_resistente', 'Hipertensión arterial resistente', '…'))->add(
+    (new TreatmentPhase('Fase 1 · Inducción'))->add(
+        new MedicationStep('Losartán', '50 mg', 'cada 24 horas', 30),
+        new MedicationStep('Hidroclorotiazida', '25 mg', 'cada 24 horas', 30),
+        new ProcedureStep('Control de presión arterial en consulta', onDay: 15),
+        new EducationStep('Toma domiciliaria de presión arterial'),
+    ),
+    (new TreatmentPhase('Fase 2 · Ajuste'))->add(
+        new MedicationStep('Espironolactona', '25 mg', 'cada 24 horas', 60),
+        new ProcedureStep('Potasio sérico y creatinina', onDay: 10),
+        new ProcedureStep('Control de presión arterial', onDay: 30),
+    ),
+    (new TreatmentPhase('Fase 3 · Mantenimiento'))->add(
+        new ProcedureStep('Control trimestral de presión arterial', onDay: 90),
+        new EducationStep('Dieta hiposódica y actividad física 150 min/semana'),
+    ),
+);
+```
+
+Y así lo consume el controlador, sin recorrer nada ni distinguir fases de pasos:
+
+```php
+$protocol = $this->catalog->get($key);
+
+// El Composite recolecta de todo el árbol; el Adapter lo verifica.
+$report = $this->interactions->for()->check($protocol->medications());
+```
+
+## ¿Para qué se usa?
+
+Para estructurar los protocolos institucionales como árboles navegables y, sobre
+todo, para poder preguntarle cosas al tratamiento completo. Funciona a través de
+los endpoints `GET /api/treatment-protocols`,
+`GET /api/treatment-protocols/{key}` y
+`POST /api/treatment-protocols/{key}/safety-check`.
+
+| Protocolo | Estructura | Hallazgo al verificar el árbol |
+|---|---|---|
+| `hta_resistente` | 3 fases · 9 pasos · 180 días | **Grave**: losartán (fase 1) + espironolactona (fase 2) |
+| `dm2_inicial` | 2 fases · 7 pasos · 180 días | **Moderada**: metformina (fase 1) + glibenclamida (fase 2) |
+| `ira_ambulatoria` | 1 fase · 4 pasos · 5 días | Leve, sin alerta |
+
+Los 180 días y los 9 pasos **no están digitados en ningún campo**: los calcula el
+árbol. Fase 1 = máx(30, 30, 15, 0) = 30; fase 2 = máx(60, 10, 30) = 60; fase 3 =
+máx(90, 0) = 90; protocolo = 30 + 60 + 90 = 180.
+
+Cada verificación queda auditada por el Singleton con la acción
+`hce.protocol.safety_checked`, incluyendo la gravedad máxima encontrada.
+
+## ¿Por qué tiene que ser Composite?
+
+1. **Las hojas y las ramas se tratan igual.** El controlador, la serialización y
+   la vista no preguntan nunca «¿esto es un paso o una fase?». Sin el patrón,
+   cada operación llevaría un `if (es_fase) { recorrer hijos } else { … }`, y
+   habría que escribirlo de nuevo para cada operación y cada tipo de paso nuevo.
+2. **La profundidad es arbitraria.** Una fase dentro de una fase dentro de otra
+   funciona sin tocar nada, porque la recursión sale del contrato y no de un
+   recorrido escrito a mano. Hay prueba de tres niveles anidados.
+3. **La raíz también es un componente.** Un protocolo completo puede colgarse
+   dentro de una fase de otro protocolo —anticoagulación insertada en el manejo
+   de una arritmia—. Hay prueba de eso.
+4. **Cada compuesto decide cómo agrega.** `TreatmentPhase` usa máximo porque sus
+   pasos son concurrentes; `TreatmentProtocol` usa suma porque sus fases son
+   secuenciales. Misma interfaz, reglas opuestas, y el cliente no se entera.
+5. **Habilita la pregunta que no se podía hacer.** Recolectar los medicamentos de
+   todo el árbol es lo que destapa la interacción repartida entre fases. Es el
+   caso en que el patrón no sólo ordena el código: produce información clínica
+   nueva.
+
+Frente a los patrones anteriores, la diferencia es la **forma del problema**: los
+creacionales resuelven cómo nace un objeto, el Adapter cómo se conecta con uno
+ajeno, y el Composite cómo se trata **un conjunto como si fuera uno solo**.
+
+
+## Patrón de Diseño: Decorator
+
+### ¿Por qué Decorator en este proyecto?
+
+El módulo de interoperabilidad ya exportaba la historia clínica en tres
+estándares, pero el documento salía como **JSON plano**. A un expediente que
+viaja a otro prestador le faltaban tres cosas que la norma exige:
+
+| Qué faltaba | Por qué |
+|---|---|
+| **Firma** | Integridad y no repudio: el receptor debe poder probar que nadie alteró la historia (Ley 2015 de 2020) |
+| **Cifrado** | Confidencialidad de datos sensibles en tránsito (Ley 1581 de 2012, ISO 27799) |
+| **Compresión** | Un expediente con años de lecturas IoT no viaja crudo |
+
+Y aquí aparece el problema, con números de este mismo código: hay **3 familias**
+de exportación. Añadir esas 3 opciones por herencia significa escribir
+`FhirFirmado`, `FhirCifrado`, `FhirFirmadoCifrado`,
+`FhirFirmadoCifradoComprimido`, y lo mismo para RDA y para el conjunto
+anonimizado.
+
+> **3 familias × 2³ combinaciones = 24 clases.**
+> Con decoradores: **3 sobres + 3 sellos = 6**.
+
+Ésa es la explosión combinatoria que el patrón existe para evitar. Y no es sólo
+cuestión de cantidad: con herencia, añadir un cuarto sello duplicaría el número
+de clases otra vez.
+
+### El detalle que lo hace algo más que ahorro de clases
+
+**El orden importa**, y con herencia quedaría congelado en el nombre de la clase:
+
+- **Firmar y luego cifrar**: la firma cubre el contenido clínico y viaja
+  protegida dentro del bloque cifrado. El receptor descifra y verifica quién
+  redactó la historia.
+- **Cifrar y luego firmar**: la firma queda fuera y sólo cubre el bloque cifrado.
+  Prueba quién envió el paquete, pero no ata a nadie al contenido que hay dentro.
+
+Con decoradores esa decisión se compone en tiempo de ejecución, y el prestador
+que envía elige según lo que necesite acreditar.
+
+### Casos de uso concretos
+
+*1. Sellos del documento de intercambio (implementado)*
+Firma, cifrado y compresión se apilan sobre cualquiera de las tres familias sin
+que ninguna se entere.
+
+*2. Decorar el verificador de interacciones*
+`DrugInteractionChecker` admitiría una caché en Redis, un respaldo automático
+cuando RxNav no responde y un registro de auditoría, todos conservando la
+interfaz. Sería Adapter y Decorator sobre el mismo contrato.
+
+*3. Decorar nodos del árbol de tratamiento*
+Un `TreatmentComponent` envuelto en «requiere autorización de la EPS» o
+«medicamento de alto costo» — y como el decorador implementa la misma interfaz,
+puede vivir dentro del árbol del Composite.
+
+### SEMANA 8 - PATRON DE DISEÑO DECORATOR
+
+## Diagrama UML
+
+```mermaid
+classDiagram
+    direction TB
+
+    class ExchangeEnvelope {
+        <<interface Component>>
+        +assemble(patient, observations, generatedAt) array
+        +mediaType() string
+        +filename(generatedAt) string
+    }
+
+    class FhirBundleEnvelope {
+        <<ConcreteComponent>>
+    }
+    class RdaDocumentEnvelope {
+        <<ConcreteComponent>>
+    }
+    class AnonymizedDatasetEnvelope {
+        <<ConcreteComponent>>
+    }
+
+    class EnvelopeDecorator {
+        <<abstract Decorator>>
+        #inner ExchangeEnvelope
+        +seal() string
+        +mediaType() string
+        +filename(generatedAt) string
+        #suffixFilename(generatedAt, suffix) string
+    }
+
+    class SignedEnvelope {
+        <<ConcreteDecorator>>
+        +assemble(...) array
+        +filename(generatedAt) string
+        +sign(payload)$ string
+        +verify(payload, signature)$ bool
+    }
+
+    class EncryptedEnvelope {
+        <<ConcreteDecorator>>
+        +assemble(...) array
+        +mediaType() string
+        +filename(generatedAt) string
+        +decrypt(ciphertext)$ array
+    }
+
+    class CompressedEnvelope {
+        <<ConcreteDecorator>>
+        +assemble(...) array
+        +filename(generatedAt) string
+        +decompress(data)$ array
+    }
+
+    class EnvelopeSealer {
+        +seal(envelope, seals) ExchangeEnvelope
+        +supported() array
+        +catalog() array
+    }
+
+    class SealedDocumentReader {
+        +open(document) array
+    }
+
+    class ClinicalRecordExporter {
+        <<cliente>>
+        -seals array
+        +export(patient, request, limit) array
+    }
+
+    ExchangeEnvelope <|.. FhirBundleEnvelope
+    ExchangeEnvelope <|.. RdaDocumentEnvelope
+    ExchangeEnvelope <|.. AnonymizedDatasetEnvelope
+    ExchangeEnvelope <|.. EnvelopeDecorator
+
+    EnvelopeDecorator <|-- SignedEnvelope
+    EnvelopeDecorator <|-- EncryptedEnvelope
+    EnvelopeDecorator <|-- CompressedEnvelope
+
+    EnvelopeDecorator o-- ExchangeEnvelope : envuelve y delega
+
+    EnvelopeSealer ..> EnvelopeDecorator : arma la pila
+    ClinicalRecordExporter ..> EnvelopeSealer : sella el sobre
+    ClinicalRecordExporter --> ExchangeEnvelope : sólo ve la interfaz
+    SealedDocumentReader ..> SignedEnvelope : verifica
+    SealedDocumentReader ..> EncryptedEnvelope : descifra
+    SealedDocumentReader ..> CompressedEnvelope : descomprime
+```
+
+La figura clave es la doble relación de `EnvelopeDecorator` con
+`ExchangeEnvelope`: **la implementa** (línea punteada de realización) y **la
+contiene** (rombo de agregación). De la primera sale que el exportador no
+cambie; de la segunda, que los sellos se apilen unos sobre otros.
+
+Nótese que las tres familias concretas y los tres decoradores cuelgan de la
+misma interfaz, pero **no se conocen entre sí**. Por eso el mismo sello sirve
+para FHIR, para el RDA y para el conjunto anonimizado.
+
+## ¿ Donde de usa ?
+
+> **Implementación:** el patrón decorator está implementado en la clase abstracta
+> `EnvelopeDecorator`
+> (`backend/app/Support/Interop/Decorators/EnvelopeDecorator.php`) y sus tres
+> decoradores concretos (`SignedEnvelope`, `EncryptedEnvelope`,
+> `CompressedEnvelope`). La pila la arma `EnvelopeSealer` y el documento se abre
+> con `SealedDocumentReader`. Se usa desde `ClinicalRecordExporter`.
+
+El **decorador base** hace las dos cosas que definen el patrón: implementa la
+interfaz y contiene un objeto de esa misma interfaz, al que delega por omisión.
+
+```php
+abstract class EnvelopeDecorator implements ExchangeEnvelope
+{
+    public function __construct(
+        protected readonly ExchangeEnvelope $inner,
+    ) {}
+
+    abstract public function seal(): string;
+
+    /** Por omisión se delega: sólo redefine quien de verdad cambia algo. */
+    public function mediaType(): string
+    {
+        return $this->inner->mediaType();
+    }
+
+    public function filename(Carbon $generatedAt): string
+    {
+        return $this->inner->filename($generatedAt);
+    }
+}
+```
+
+Un **decorador concreto** deja trabajar primero al sobre interior y después
+añade lo suyo. Nunca reimplementa lo que envuelve:
+
+```php
+final class SignedEnvelope extends EnvelopeDecorator
+{
+    public function assemble(array $patient, array $observations, Carbon $generatedAt): array
+    {
+        $payload = $this->inner->assemble($patient, $observations, $generatedAt);
+
+        return [
+            'payload' => $payload,
+            'signature' => [
+                'algorithm' => 'HMAC-SHA256',
+                'value' => $this->sign($payload),
+                'signed_at' => $generatedAt->toIso8601String(),
+                'signer' => config('app.name'),
+            ],
+        ];
+    }
+
+    public function filename(Carbon $generatedAt): string
+    {
+        return $this->suffixFilename($generatedAt, 'firmado');
+    }
+}
+```
+
+La pila se compone en runtime, y el exportador sigue viendo un `ExchangeEnvelope`:
+
+```php
+$envelope = new FhirBundleEnvelope;
+$envelope = new SignedEnvelope($envelope);
+$envelope = new EncryptedEnvelope($envelope);
+$envelope = new CompressedEnvelope($envelope);
+
+// Ni una línea de este método distingue un sobre pelado de uno sellado.
+$document = $envelope->assemble($patient, $observations, $generatedAt);
+```
+
+El nombre del archivo resultante deja ver la pila completa:
+
+```
+hce-fhir-20261002-013458-firmado-cifrado.json.gz
+```
+
+## ¿Para qué se usa?
+
+Para que la historia clínica pueda viajar a otro prestador con las garantías que
+exige la norma, sin tocar las tres familias de exportación. Funciona con el campo
+opcional `seals` de `POST /api/clinical-exports`, más
+`GET /api/exchange-seals` y `POST /api/clinical-exports/open`.
+
+| Sello | Qué aporta | Media type resultante |
+|---|---|---|
+| `sign` | Firma HMAC-SHA256 sobre el JSON canónico | el del sobre interior |
+| `encrypt` | Cifrador de Laravel (AES-256-CBC con MAC) | `application/jose+json` |
+| `compress` | gzip nivel 9 en base64 | el del sobre interior, con `.gz` |
+
+Sin sellos, la exportación es **exactamente** la de siempre: el campo es
+opcional y por omisión va vacío.
+
+`POST /api/clinical-exports/open` hace el camino inverso, como el prestador que
+recibe: retira las capas en orden inverso, verifica la firma y devuelve el
+documento original. Si alguien alteró una cifra clínica después de firmada, la
+verificación responde `signature_valid: false`.
+
+Los sellos aplicados quedan auditados por el Singleton dentro de la acción
+`hce.export.generated`.
+
+> **Alcance de la criptografía.** La firma es un esquema demostrativo con
+> HMAC-SHA256 y clave compartida, no una firma digital con certificado emitido
+> por una entidad de certificación — que es lo que exigiría un despliegue real
+> contra el nodo nacional. Sirve para demostrar el patrón y la cadena de
+> custodia, no para acreditar validez jurídica. Está dicho así en el código y en
+> la propia respuesta del API.
+
+## ¿Por qué tiene que ser Decorator?
+
+1. **Evita la explosión combinatoria.** 3 familias × 3 sellos opcionales serían
+   24 clases por herencia; con decoradores son 6. Un cuarto sello volvería a
+   duplicar el número de subclases, y aquí sólo añade una clase.
+2. **Las responsabilidades son ortogonales a lo clínico.** Firmar, cifrar y
+   comprimir no tienen nada que ver con FHIR ni con el RDA. Meterlas en los
+   sobres mezclaría transporte y seguridad con el formato clínico.
+3. **La composición es de ejecución, no de compilación.** Quien exporta decide
+   qué sellos y en qué orden. Con herencia el orden quedaría fijado en el nombre
+   de una clase.
+4. **El cliente no se entera.** `ClinicalRecordExporter` no tiene un solo `if`
+   sobre sellos: recibe un `ExchangeEnvelope` y lo usa.
+5. **Son reversibles y verificables.** El lector retira las capas y recupera el
+   documento idéntico. Hay prueba del viaje de ida y vuelta.
+
+La diferencia con los dos patrones estructurales que se le parecen, y que este
+proyecto ya usa o describe:
+
+| Patrón | Qué hace con la interfaz |
+|---|---|
+| **Adapter** | La **cambia** — misma funcionalidad, otra forma |
+| **Decorator** | La **conserva** — añade comportamiento encima |
+| **Facade** | La **simplifica** — una puerta sencilla a un subsistema complejo |
+
+El contraste con el Adapter del módulo de interacciones es directo:
+`RxNavInteractionAdapter` existe porque la interfaz de la NLM **no encaja**;
+`SignedEnvelope` existe porque la interfaz del sobre **encaja perfectamente** y
+lo que se quiere es añadirle algo sin romperla.
+
+
 # UML global del proyecto
 
 ## Arquitectura por capas y módulos

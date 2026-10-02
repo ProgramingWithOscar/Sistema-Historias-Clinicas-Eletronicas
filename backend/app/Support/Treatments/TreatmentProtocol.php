@@ -1,0 +1,122 @@
+<?php
+
+namespace App\Support\Treatments;
+
+use App\Support\Treatments\Contracts\TreatmentComponent;
+
+/**
+ * COMPOSITE RAÍZ: el protocolo de tratamiento completo.
+ *
+ * Es también un `TreatmentComponent`, y eso no es un detalle: significa que un
+ * protocolo puede colgarse dentro de una fase de otro protocolo —un plan de
+ * anticoagulación insertado en el manejo de una arritmia— sin que nada más
+ * cambie.
+ *
+ * Agrega distinto que `TreatmentPhase`: sus fases se ejecutan **en secuencia**
+ * —primero inducir, después ajustar, después mantener—, así que la duración
+ * total es la suma. Dos compuestos con la misma interfaz y reglas de agregación
+ * opuestas: eso es lo que el patrón permite y lo que un `if` en el cliente
+ * nunca sostendría.
+ */
+final class TreatmentProtocol implements TreatmentComponent
+{
+    /** @var list<TreatmentComponent> */
+    private array $children = [];
+
+    public function __construct(
+        private readonly string $key,
+        private readonly string $name,
+        private readonly string $indication,
+        private readonly ?string $evidence = null,
+    ) {}
+
+    public function add(TreatmentComponent ...$components): self
+    {
+        foreach ($components as $component) {
+            $this->children[] = $component;
+        }
+
+        return $this;
+    }
+
+    /** @return list<TreatmentComponent> */
+    public function children(): array
+    {
+        return $this->children;
+    }
+
+    public function key(): string
+    {
+        return $this->key;
+    }
+
+    public function label(): string
+    {
+        return $this->name;
+    }
+
+    public function kind(): string
+    {
+        return 'protocol';
+    }
+
+    /** Agregación por SUMA: las fases van una después de otra. */
+    public function durationDays(): int
+    {
+        return array_sum(array_map(
+            fn (TreatmentComponent $hijo) => $hijo->durationDays(),
+            $this->children,
+        ));
+    }
+
+    public function medications(): array
+    {
+        $principios = [];
+
+        foreach ($this->children as $hijo) {
+            $principios = [...$principios, ...$hijo->medications()];
+        }
+
+        return array_values(array_unique($principios));
+    }
+
+    public function stepCount(): int
+    {
+        return array_sum(array_map(
+            fn (TreatmentComponent $hijo) => $hijo->stepCount(),
+            $this->children,
+        ));
+    }
+
+    /** Ficha corta para el catálogo, sin desplegar el árbol. */
+    public function summary(): array
+    {
+        return [
+            'key' => $this->key,
+            'name' => $this->name,
+            'indication' => $this->indication,
+            'duration_days' => $this->durationDays(),
+            'step_count' => $this->stepCount(),
+            'phase_count' => count($this->children),
+            'medications' => $this->medications(),
+        ];
+    }
+
+    public function toArray(): array
+    {
+        return array_filter([
+            'kind' => $this->kind(),
+            'key' => $this->key,
+            'label' => $this->label(),
+            'indication' => $this->indication,
+            'evidence' => $this->evidence,
+            'duration_days' => $this->durationDays(),
+            'step_count' => $this->stepCount(),
+            'medications' => $this->medications(),
+            'children' => array_map(
+                fn (TreatmentComponent $hijo) => $hijo->toArray(),
+                $this->children,
+            ),
+        ], fn ($valor) => $valor !== null);
+    }
+}

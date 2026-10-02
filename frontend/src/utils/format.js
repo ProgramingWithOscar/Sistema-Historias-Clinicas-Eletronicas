@@ -25,6 +25,7 @@ export const acciones = {
   'hce.template.applied': 'Plantilla aplicada',
   'hce.template.saved': 'Plantilla guardada',
   'hce.interaction.checked': 'Interacciones verificadas',
+  'hce.protocol.safety_checked': 'Protocolo verificado',
 }
 
 /** Tipos de atención que atiende el resolver de directores del backend. */

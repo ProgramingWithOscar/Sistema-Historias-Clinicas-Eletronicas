@@ -55,6 +55,8 @@ const iniciales = (nombre) =>
           <li>Builder</li>
           <li>Prototype</li>
           <li>Adapter</li>
+          <li>Composite</li>
+          <li>Decorator</li>
         </ul>
       </div>
     </aside>

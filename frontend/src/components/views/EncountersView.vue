@@ -228,7 +228,7 @@ onMounted(() => {
             {{ p.name }}{{ p.built_in ? '' : ' (propia)' }}
           </option>
         </select>
-        <p class="nota aparte">
+        <p class="nota">
           Cada carga es una copia independiente del prototipo: lo que ajustes aquí no altera la
           plantilla del catálogo ni la de otro profesional.
         </p>
@@ -509,6 +509,13 @@ onMounted(() => {
 
 .plantillas select {
   max-width: 420px;
+}
+
+/* El espaciado lo da el `gap` del contenedor, no los márgenes del párrafo.
+   Ojo: aquí NO vale la clase `.aparte` del formulario — su `flex-basis` de
+   320px se interpreta como alto dentro de un flex en columna. */
+.plantillas > .nota {
+  margin: 0;
 }
 
 .acciones-fila {

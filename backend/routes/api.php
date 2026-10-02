@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\DeviceReadingController;
 use App\Http\Controllers\Api\InteractionCheckController;
 use App\Http\Controllers\Api\PingController;
 use App\Http\Controllers\Api\SessionController;
+use App\Http\Controllers\Api\TreatmentProtocolController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -33,6 +34,11 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/exchange-standards', [ClinicalExportController::class, 'standards']);
     Route::post('/clinical-exports', [ClinicalExportController::class, 'store']);
 
+    // Sellos del documento: el patrón Decorator los apila sobre el sobre sin
+    // que las tres familias de exportación se enteren.
+    Route::get('/exchange-seals', [ClinicalExportController::class, 'seals']);
+    Route::post('/clinical-exports/open', [ClinicalExportController::class, 'open']);
+
     // Notas de atención: el patrón Builder las arma paso a paso y sólo entrega
     // la nota si cumple el contenido mínimo de la Res. 1995 de 1999.
     Route::get('/encounter-types', [ClinicalEncounterController::class, 'types']);
@@ -49,6 +55,12 @@ Route::middleware('auth:sanctum')->group(function () {
     // interfaces incompatibles quepan por el mismo contrato.
     Route::get('/interaction-sources', [InteractionCheckController::class, 'sources']);
     Route::post('/interaction-checks', [InteractionCheckController::class, 'store']);
+
+    // Protocolos de tratamiento: el patrón Composite arma el plan como un árbol
+    // y responde las preguntas agregadas sobre cualquiera de sus nodos.
+    Route::get('/treatment-protocols', [TreatmentProtocolController::class, 'index']);
+    Route::get('/treatment-protocols/{key}', [TreatmentProtocolController::class, 'show']);
+    Route::post('/treatment-protocols/{key}/safety-check', [TreatmentProtocolController::class, 'safetyCheck']);
 
     Route::get('/user', function (Request $request) {
         return $request->user();

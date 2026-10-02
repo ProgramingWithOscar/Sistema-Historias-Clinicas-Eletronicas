@@ -7,11 +7,13 @@ const sessions = ref([])
 const logs = ref([])
 const readings = ref([])
 const standards = ref([])
+const seals = ref([])
 const exportacion = ref(null)
 const encounters = ref([])
 const encounterTypes = ref([])
 const templates = ref([])
 const interactionSources = ref([])
+const protocols = ref([])
 const error = ref(null)
 
 async function cargar(recurso, destino) {
@@ -30,11 +32,13 @@ export function useClinicalData() {
     logs,
     readings,
     standards,
+    seals,
     exportacion,
     encounters,
     encounterTypes,
     templates,
     interactionSources,
+    protocols,
     error,
 
     criticas: computed(() => readings.value.filter((r) => r.severity === 'critical').length),
@@ -44,10 +48,33 @@ export function useClinicalData() {
     cargarAuditoria: () => cargar('/audit-logs', logs),
     cargarLecturas: () => cargar('/device-readings', readings),
     cargarEstandares: () => cargar('/exchange-standards', standards),
+    cargarSellos: () => cargar('/exchange-seals', seals),
+
+    /** Abre un documento sellado, como haría el prestador que lo recibe. */
+    async abrirDocumento(document) {
+      const { data } = await api('/clinical-exports/open', { method: 'POST', body: { document } })
+      return data
+    },
     cargarAtenciones: () => cargar('/clinical-encounters', encounters),
     cargarTiposAtencion: () => cargar('/encounter-types', encounterTypes),
     cargarPlantillas: () => cargar('/encounter-templates', templates),
     cargarFuentesInteracciones: () => cargar('/interaction-sources', interactionSources),
+    cargarProtocolos: () => cargar('/treatment-protocols', protocols),
+
+    /** Árbol completo del protocolo, con los indicadores ya agregados por nodo. */
+    async cargarArbolProtocolo(key) {
+      const { data } = await api(`/treatment-protocols/${key}`)
+      return data
+    },
+
+    /**
+     * Verifica el protocolo completo. El backend recolecta los medicamentos de
+     * todo el árbol —aunque estén en fases distintas— y los verifica juntos.
+     */
+    async verificarProtocolo(key) {
+      const { data } = await api(`/treatment-protocols/${key}/safety-check`, { method: 'POST' })
+      return data
+    },
 
     /**
      * Verifica interacciones. El cuerpo es idéntico sea cual sea la fuente: el
@@ -101,10 +128,10 @@ export function useClinicalData() {
      * Pide el documento de intercambio. El único dato que viaja es el estándar:
      * la familia de serializadores la elige el backend.
      */
-    async exportarHistoria(standard) {
+    async exportarHistoria(standard, seals = []) {
       const { data } = await api('/clinical-exports', {
         method: 'POST',
-        body: { standard },
+        body: { standard, ...(seals.length ? { seals } : {}) },
       })
       exportacion.value = data
       return data

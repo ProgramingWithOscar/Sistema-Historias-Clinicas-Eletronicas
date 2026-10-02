@@ -6,6 +6,7 @@ use App\Models\DeviceReading;
 use App\Models\User;
 use App\Support\Audit\AuditLogger;
 use App\Support\Interop\Contracts\ClinicalExchangeFactory;
+use App\Support\Interop\Decorators\EnvelopeSealer;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 
@@ -25,6 +26,16 @@ final class ClinicalRecordExporter
 {
     public function __construct(
         private readonly ClinicalExchangeFactory $factory,
+        /**
+         * Sellos a aplicar sobre el sobre, en orden (patrón Decorator).
+         *
+         * Vacío por omisión: sin sellos, la exportación es exactamente la de
+         * siempre. El orden lo decide quien exporta, porque firmar y luego
+         * cifrar no equivale a cifrar y luego firmar.
+         *
+         * @var list<string>
+         */
+        private readonly array $seals = [],
     ) {}
 
     /**
@@ -38,7 +49,11 @@ final class ClinicalRecordExporter
         // de consistencia que aporta el patrón.
         $patientSerializer = $this->factory->createPatientSerializer();
         $observationSerializer = $this->factory->createObservationSerializer();
-        $envelope = $this->factory->createEnvelope();
+
+        // El sobre sale de la fábrica y se envuelve en los sellos pedidos. A
+        // partir de aquí sigue siendo un `ExchangeEnvelope`: el resto de este
+        // método no distingue uno pelado de uno firmado, cifrado y comprimido.
+        $envelope = (new EnvelopeSealer)->seal($this->factory->createEnvelope(), $this->seals);
 
         $generatedAt = Carbon::now();
         $reference = $patientSerializer->reference($patient);
@@ -63,6 +78,7 @@ final class ClinicalRecordExporter
             'standard' => $this->factory->standard()->value,
             'label' => $this->factory->standard()->label(),
             'legal_basis' => $this->factory->standard()->legalBasis(),
+            'seals' => $this->seals,
             'media_type' => $envelope->mediaType(),
             'filename' => $envelope->filename($generatedAt),
             'observations' => count($observations),
@@ -87,6 +103,7 @@ final class ClinicalRecordExporter
                 'legal_basis' => $this->factory->standard()->legalBasis(),
                 'identifies_patient' => $this->factory->standard()->identifiesPatient(),
                 'observations' => $observations,
+                'seals' => $this->seals,
             ],
             request: $request,
         );

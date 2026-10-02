@@ -31,6 +31,13 @@ const sections = [
     description: 'Historias armadas paso a paso por el patrón Builder.',
   },
   {
+    id: 'protocols',
+    label: 'Protocolos',
+    icon: 'tree',
+    title: 'Protocolos de tratamiento',
+    description: 'Planes jerárquicos armados con el patrón Composite.',
+  },
+  {
     id: 'interactions',
     label: 'Interacciones',
     icon: 'pill',
