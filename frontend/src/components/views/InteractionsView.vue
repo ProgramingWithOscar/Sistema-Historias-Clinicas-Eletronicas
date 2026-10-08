@@ -1,4 +1,5 @@
 <script setup>
+import PatternNote from '../ui/PatternNote.vue'
 import { computed, onMounted, ref } from 'vue'
 import AppIcon from '../ui/AppIcon.vue'
 import { useClinicalData } from '../../composables/useClinicalData'
@@ -53,15 +54,19 @@ onMounted(cargarFuentesInteracciones)
 
 <template>
   <div class="vista">
+    <PatternNote patron="Adapter">
+      Las dos fuentes tienen interfaces incompatibles: una pide códigos numéricos y responde en inglés, la otra busca por nombre en un archivo CSV. Un adaptador por fuente traduce en ambos sentidos, así que cambiar de proveedor no toca ni el formulario ni el resto del sistema.
+    </PatternNote>
+
     <p v-if="error" class="error" role="alert">{{ error }}</p>
 
     <section class="card">
       <header class="card-head">
         <h2>Verificar interacciones medicamentosas</h2>
         <p class="nota">
-          Las dos fuentes tienen interfaces incompatibles entre sí —una pide códigos numéricos y
-          responde en inglés; la otra busca por nombre en un CSV—. El backend las envuelve con un
-          adaptador cada una, así que desde aquí se consultan exactamente igual (patrón Adapter).
+          Escribe los medicamentos de la fórmula y el sistema revisa si alguna combinación es
+          peligrosa. Puedes consultar el vademécum de la institución o el servicio externo: la
+          consulta se hace igual con cualquiera de los dos.
         </p>
       </header>
 

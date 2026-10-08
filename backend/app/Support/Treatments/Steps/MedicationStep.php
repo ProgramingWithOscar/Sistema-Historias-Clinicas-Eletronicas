@@ -41,6 +41,17 @@ final class MedicationStep implements TreatmentComponent
         return [$this->activeIngredient];
     }
 
+    public function prescriptions(): array
+    {
+        return [array_filter([
+            'active_ingredient' => $this->activeIngredient,
+            'dose' => $this->dose,
+            'frequency' => $this->frequency,
+            'duration_days' => $this->durationDays,
+            'notes' => $this->notes,
+        ], fn ($valor) => $valor !== null)];
+    }
+
     public function stepCount(): int
     {
         return 1;

@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\AuditLogController;
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\ClinicalCareController;
 use App\Http\Controllers\Api\ClinicalEncounterController;
 use App\Http\Controllers\Api\ClinicalExportController;
 use App\Http\Controllers\Api\ClinicalTemplateController;
@@ -38,6 +39,10 @@ Route::middleware('auth:sanctum')->group(function () {
     // que las tres familias de exportación se enteren.
     Route::get('/exchange-seals', [ClinicalExportController::class, 'seals']);
     Route::post('/clinical-exports/open', [ClinicalExportController::class, 'open']);
+
+    // Atención completa en una peticion: el patrón Facade coordina plantilla,
+    // protocolo, nota, verificacion de la formula, exportacion y auditoria.
+    Route::post('/clinical-care', [ClinicalCareController::class, 'store']);
 
     // Notas de atención: el patrón Builder las arma paso a paso y sólo entrega
     // la nota si cumple el contenido mínimo de la Res. 1995 de 1999.

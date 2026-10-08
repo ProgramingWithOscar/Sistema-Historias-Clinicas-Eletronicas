@@ -3,6 +3,7 @@ import { onMounted } from 'vue'
 import AppShell from './components/AppShell.vue'
 import LoginForm from './components/LoginForm.vue'
 import AuditView from './components/views/AuditView.vue'
+import CareView from './components/views/CareView.vue'
 import DeviceReadingsView from './components/views/DeviceReadingsView.vue'
 import EncountersView from './components/views/EncountersView.vue'
 import InteractionsView from './components/views/InteractionsView.vue'
@@ -19,6 +20,7 @@ const { current } = useNavigation()
 // Cada sección es un componente; `<component :is>` hace de router mínimo.
 const vistas = {
   overview: OverviewView,
+  care: CareView,
   readings: DeviceReadingsView,
   encounters: EncountersView,
   protocols: ProtocolsView,

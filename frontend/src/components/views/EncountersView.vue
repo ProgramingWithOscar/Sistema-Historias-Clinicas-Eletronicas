@@ -1,4 +1,5 @@
 <script setup>
+import PatternNote from '../ui/PatternNote.vue'
 import { computed, onMounted, reactive, ref } from 'vue'
 import AppIcon from '../ui/AppIcon.vue'
 import { useClinicalData } from '../../composables/useClinicalData'
@@ -26,7 +27,7 @@ const { register } = useRefresh()
  */
 const especificos = {
   emergency: [
-    { name: 'triage', label: 'Triaje (Res. 5596 de 2015)', type: 'select', options: ['I', 'II', 'III', 'IV', 'V'] },
+    { name: 'triage', label: 'Triaje — I es atención inmediata, V puede esperar', type: 'select', options: ['I', 'II', 'III', 'IV', 'V'] },
     { name: 'physical_exam', label: 'Examen físico', type: 'textarea' },
     { name: 'service', label: 'Servicio', type: 'text' },
   ],
@@ -191,14 +192,18 @@ onMounted(() => {
 
 <template>
   <div class="vista">
+    <PatternNote patron="Builder + Prototype">
+      El Builder arma la nota paso a paso y se niega a entregarla si falta contenido obligatorio. El Prototype entrega una copia profunda de la plantilla, de forma que ajustar una dosis aquí nunca contamina la plantilla ni la consulta del siguiente paciente.
+    </PatternNote>
+
     <p v-if="error" class="error" role="alert">{{ error }}</p>
 
     <section class="card">
       <header class="card-head">
         <h2>Registrar nota de atención</h2>
         <p class="nota">
-          El backend arma la nota paso a paso y sólo la entrega si cumple el contenido mínimo de la
-          Resolución 1995 de 1999 (patrón Builder). Cada tipo de atención tiene su propio director.
+          Llena la consulta y el sistema comprueba que no falte nada de lo que la ley exige en una
+          historia clínica. Si falta algo, te dice exactamente qué.
         </p>
       </header>
 
@@ -229,14 +234,15 @@ onMounted(() => {
           </option>
         </select>
         <p class="nota">
-          Cada carga es una copia independiente del prototipo: lo que ajustes aquí no altera la
-          plantilla del catálogo ni la de otro profesional.
+          Parte de una plantilla para no escribir lo mismo cada vez. Lo que cambies aquí es solo de
+          esta consulta: la plantilla original no se toca.
         </p>
       </div>
 
       <form class="formulario" @submit.prevent="enviar">
         <div class="campo ancho">
           <label for="license">Registro profesional</label>
+          <small class="ayuda">Tu número de registro médico. Queda firmado en la historia.</small>
           <input id="license" v-model="valores.professional_license" type="text" placeholder="RM-12345" required />
           <p v-if="fieldErrors.professional_license" class="field-error">
             {{ fieldErrors.professional_license[0] }}
@@ -245,12 +251,14 @@ onMounted(() => {
 
         <div class="campo ancho">
           <label for="complaint">Motivo de consulta</label>
+          <small class="ayuda">Por qué vino el paciente, en sus palabras.</small>
           <input id="complaint" v-model="valores.chief_complaint" type="text" required />
           <p v-if="fieldErrors.chief_complaint" class="field-error">{{ fieldErrors.chief_complaint[0] }}</p>
         </div>
 
         <div class="campo total">
           <label for="illness">Enfermedad actual</label>
+          <small class="ayuda">Desde cuándo, cómo empezó y cómo ha evolucionado.</small>
           <textarea id="illness" v-model="valores.present_illness" rows="3" required />
           <p v-if="fieldErrors.present_illness" class="field-error">{{ fieldErrors.present_illness[0] }}</p>
         </div>
@@ -289,6 +297,7 @@ onMounted(() => {
 
         <div class="campo total">
           <label>Diagnósticos (CIE-10)</label>
+          <small class="ayuda">Código internacional del diagnóstico. Por ejemplo <code>I10</code> es hipertensión y <code>E11.9</code> diabetes tipo 2. El primero de la lista es el principal.</small>
           <div v-for="(d, i) in diagnosticos" :key="i" class="diagnostico">
             <input v-model="d.code" type="text" placeholder="I10" class="codigo" />
             <input v-model="d.description" type="text" placeholder="Hipertensión esencial" />
@@ -311,6 +320,7 @@ onMounted(() => {
 
         <div class="campo total">
           <label for="plan">Plan de manejo</label>
+          <small class="ayuda">Qué se va a hacer: medicamentos, cuidados, controles.</small>
           <textarea id="plan" v-model="valores.treatment_plan" rows="3" required />
           <p v-if="fieldErrors.treatment_plan" class="field-error">{{ fieldErrors.treatment_plan[0] }}</p>
         </div>
@@ -549,6 +559,17 @@ onMounted(() => {
 
 .campo label {
   font-size: 13px;
+}
+
+.ayuda {
+  font-size: 12.5px;
+  line-height: 1.45;
+  opacity: 0.75;
+  margin-top: -2px;
+}
+
+.ayuda code {
+  font-size: 11.5px;
 }
 
 .campo.checkbox {

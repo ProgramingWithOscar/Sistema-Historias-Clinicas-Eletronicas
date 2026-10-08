@@ -38,6 +38,11 @@ final class EducationStep implements TreatmentComponent
         return [];
     }
 
+    public function prescriptions(): array
+    {
+        return [];
+    }
+
     public function stepCount(): int
     {
         return 1;

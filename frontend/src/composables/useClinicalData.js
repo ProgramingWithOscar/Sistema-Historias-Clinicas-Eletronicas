@@ -61,6 +61,18 @@ export function useClinicalData() {
     cargarFuentesInteracciones: () => cargar('/interaction-sources', interactionSources),
     cargarProtocolos: () => cargar('/treatment-protocols', protocols),
 
+    /**
+     * Atención completa en UNA petición.
+     *
+     * Antes esto eran hasta cinco llamadas encadenadas y había que saber el
+     * orden. Ahora la fachada del backend coordina todo.
+     */
+    async atenderPaciente(payload) {
+      const { data } = await api('/clinical-care', { method: 'POST', body: payload })
+      await Promise.all([cargar('/clinical-encounters', encounters), cargar('/audit-logs', logs)])
+      return data
+    },
+
     /** Árbol completo del protocolo, con los indicadores ya agregados por nodo. */
     async cargarArbolProtocolo(key) {
       const { data } = await api(`/treatment-protocols/${key}`)
@@ -112,6 +124,7 @@ export function useClinicalData() {
         cargar('/sessions', sessions),
         cargar('/audit-logs', logs),
         cargar('/device-readings', readings),
+        cargar('/clinical-encounters', encounters),
       ])
     },
 

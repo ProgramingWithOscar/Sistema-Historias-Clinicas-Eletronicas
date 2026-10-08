@@ -84,6 +84,17 @@ final class TreatmentPhase implements TreatmentComponent
         return array_values(array_unique($principios));
     }
 
+    public function prescriptions(): array
+    {
+        $pautas = [];
+
+        foreach ($this->children as $hijo) {
+            $pautas = [...$pautas, ...$hijo->prescriptions()];
+        }
+
+        return $pautas;
+    }
+
     public function stepCount(): int
     {
         return array_sum(array_map(

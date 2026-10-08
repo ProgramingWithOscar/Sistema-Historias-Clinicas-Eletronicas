@@ -53,6 +53,18 @@ interface TreatmentComponent
      */
     public function medications(): array;
 
+    /**
+     * Prescripciones de este nodo y de todo lo que contenga, con su pauta
+     * completa: principio activo, dosis, frecuencia y duración.
+     *
+     * Es la hermana de `medications()`: aquélla responde «qué fármacos hay»
+     * para la verificación de interacciones; ésta responde «cómo se recetan»
+     * para poder volcarlos en una nota de atención.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function prescriptions(): array;
+
     /** Número de pasos concretos (hojas) que cuelgan de este nodo. */
     public function stepCount(): int;
 

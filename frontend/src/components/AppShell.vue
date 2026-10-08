@@ -3,10 +3,12 @@ import AppIcon from './ui/AppIcon.vue'
 import { useAuth } from '../composables/useAuth'
 import { useNavigation } from '../composables/useNavigation'
 import { useRefresh } from '../composables/useRefresh'
+import { useTeachingMode } from '../composables/useTeachingMode'
 
 const { user, logout, loading } = useAuth()
 const { sections, current, section, sidebarOpen, go, toggleSidebar } = useNavigation()
 const { refresh, refreshing } = useRefresh()
+const { activo: modoDocente, alternar: alternarDocente } = useTeachingMode()
 
 const iniciales = (nombre) =>
   (nombre ?? '')
@@ -46,7 +48,7 @@ const iniciales = (nombre) =>
         </ul>
       </nav>
 
-      <div class="sidebar-foot">
+      <div v-if="modoDocente" class="sidebar-foot">
         <p class="patrones">Patrones aplicados</p>
         <ul class="chips">
           <li>Singleton</li>
@@ -57,6 +59,7 @@ const iniciales = (nombre) =>
           <li>Adapter</li>
           <li>Composite</li>
           <li>Decorator</li>
+          <li>Facade</li>
         </ul>
       </div>
     </aside>
@@ -77,6 +80,18 @@ const iniciales = (nombre) =>
         </div>
 
         <div class="tools">
+          <button
+            type="button"
+            class="btn ghost docente"
+            :class="{ encendido: modoDocente }"
+            :aria-pressed="modoDocente"
+            title="Muestra u oculta qué patrón de diseño sostiene cada pantalla"
+            @click="alternarDocente"
+          >
+            <span class="bombillo" aria-hidden="true" />
+            <span class="solo-ancho">Modo docente</span>
+          </button>
+
           <button type="button" class="btn ghost" :disabled="refreshing" @click="refresh">
             <AppIcon name="refresh" :size="17" :class="{ spin: refreshing }" />
             <span class="solo-ancho">{{ refreshing ? 'Actualizando' : 'Actualizar' }}</span>
@@ -320,6 +335,30 @@ nav {
   font-size: 12px;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* ---------- Interruptor del modo docente ---------- */
+.docente {
+  gap: 8px;
+}
+
+.bombillo {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  transition: background 0.2s, border-color 0.2s, box-shadow 0.2s;
+}
+
+.docente.encendido {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.docente.encendido .bombillo {
+  border-color: transparent;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-bg);
 }
 
 .spin {

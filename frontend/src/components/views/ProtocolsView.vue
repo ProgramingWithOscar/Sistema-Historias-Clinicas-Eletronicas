@@ -1,4 +1,5 @@
 <script setup>
+import PatternNote from '../ui/PatternNote.vue'
 import { onMounted, ref } from 'vue'
 import AppIcon from '../ui/AppIcon.vue'
 import TreeNode from '../ui/TreeNode.vue'
@@ -43,15 +44,19 @@ onMounted(cargarProtocolos)
 
 <template>
   <div class="vista">
+    <PatternNote patron="Composite">
+      Fases y pasos comparten la misma interfaz, así que se le puede preguntar lo mismo a una hoja que al árbol entero. Por eso aparece la interacción repartida entre dos fases: mirando paso a paso o fase a fase no se ve.
+    </PatternNote>
+
     <p v-if="error" class="error" role="alert">{{ error }}</p>
 
     <section class="card">
       <header class="card-head">
         <h2>Protocolos de tratamiento</h2>
         <p class="nota">
-          Un protocolo es un árbol: fases que contienen pasos, y fases que pueden contener otras
-          fases. La duración y el número de pasos no están digitados en ningún campo — los calcula
-          cada nodo preguntando a sus hijos (patrón Composite).
+          Un protocolo son fases, y cada fase tiene sus pasos. La duración total y el número de pasos
+          se calculan solos. Pulsa «Verificar protocolo completo» para revisar si los medicamentos
+          de fases distintas son peligrosos juntos.
         </p>
       </header>
 

@@ -80,12 +80,35 @@ final class TreatmentProtocol implements TreatmentComponent
         return array_values(array_unique($principios));
     }
 
+    public function prescriptions(): array
+    {
+        $pautas = [];
+
+        foreach ($this->children as $hijo) {
+            $pautas = [...$pautas, ...$hijo->prescriptions()];
+        }
+
+        return $pautas;
+    }
+
     public function stepCount(): int
     {
         return array_sum(array_map(
             fn (TreatmentComponent $hijo) => $hijo->stepCount(),
             $this->children,
         ));
+    }
+
+    /**
+     * Primera fase del protocolo: la que se prescribe en esta consulta.
+     *
+     * Un protocolo de 180 días no se receta entero de una vez. Saber cuál es el
+     * tramo que arranca hoy es conocimiento del protocolo, no de quien lo
+     * aplica, y por eso vive aquí.
+     */
+    public function initialPhase(): ?TreatmentComponent
+    {
+        return $this->children[0] ?? null;
     }
 
     /** Ficha corta para el catálogo, sin desplegar el árbol. */

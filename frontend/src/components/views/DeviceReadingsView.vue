@@ -1,4 +1,5 @@
 <script setup>
+import PatternNote from '../ui/PatternNote.vue'
 import { computed, onMounted, reactive, ref } from 'vue'
 import AppIcon from '../ui/AppIcon.vue'
 import { useClinicalData } from '../../composables/useClinicalData'
@@ -79,14 +80,18 @@ onMounted(cargarLecturas)
 
 <template>
   <div class="vista">
+    <PatternNote patron="Factory Method">
+      Cada equipo manda sus datos en un formato distinto. Una clase «fábrica» por dispositivo traduce lo que llega a una observación clínica estándar, de modo que añadir un termómetro no obliga a tocar nada de lo ya escrito.
+    </PatternNote>
+
     <p v-if="error" class="error" role="alert">{{ error }}</p>
 
     <section class="card">
       <header class="card-head">
         <h2>Registrar lectura</h2>
         <p class="nota">
-          El backend elige la fábrica según el dispositivo y devuelve la lectura ya
-          normalizada con su código LOINC.
+          Elige el equipo y llena lo que midió. El sistema interpreta la cifra y te dice si está
+          en rango normal, si merece seguimiento o si es crítica.
         </p>
       </header>
 

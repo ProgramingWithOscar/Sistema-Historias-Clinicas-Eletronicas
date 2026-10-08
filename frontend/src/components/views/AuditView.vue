@@ -1,4 +1,5 @@
 <script setup>
+import PatternNote from '../ui/PatternNote.vue'
 import { onMounted } from 'vue'
 import { useClinicalData } from '../../composables/useClinicalData'
 import { useRefresh } from '../../composables/useRefresh'
@@ -13,13 +14,17 @@ onMounted(cargarAuditoria)
 
 <template>
   <div class="vista">
+    <PatternNote patron="Singleton">
+      Un único registrador por petición garantiza que todos los eventos compartan el mismo identificador y queden en orden cronológico. Con varias instancias se perderían o desordenarían eventos críticos para una auditoría.
+    </PatternNote>
+
     <p v-if="error" class="error" role="alert">{{ error }}</p>
 
     <section class="card">
       <header class="card-head">
         <h2>Auditoría <span class="count">{{ logs.length }}</span></h2>
         <p class="nota">
-          Registrada por el Singleton <code>AuditLogger</code>. El identificador de
+          El identificador de
           petición agrupa los eventos de una misma atención y la secuencia da su orden;
           incluye los intentos fallidos contra tu cuenta.
         </p>

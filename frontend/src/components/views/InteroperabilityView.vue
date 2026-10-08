@@ -1,4 +1,5 @@
 <script setup>
+import PatternNote from '../ui/PatternNote.vue'
 import { computed, onMounted, ref } from 'vue'
 import AppIcon from '../ui/AppIcon.vue'
 import { useClinicalData } from '../../composables/useClinicalData'
@@ -89,14 +90,18 @@ onMounted(() => {
 
 <template>
   <div class="vista">
+    <PatternNote patron="Abstract Factory + Decorator">
+      Cada estándar necesita una familia completa de piezas que deben ser coherentes entre sí, y el Abstract Factory impide mezclarlas. Los sellos de firma, cifrado y compresión son decoradores que se apilan encima sin que ninguna de las tres familias se entere.
+    </PatternNote>
+
     <p v-if="error" class="error" role="alert">{{ error }}</p>
 
     <section class="card">
       <header class="card-head">
         <h2>Generar documento de intercambio</h2>
         <p class="nota">
-          El estándar elegido selecciona una familia completa de serializadores —paciente,
-          observaciones y sobre— que el backend nunca mezcla entre sí (patrón Abstract Factory).
+          Elige el formato que pida la institución que va a recibir la historia. Puedes además
+          firmarla, cifrarla o comprimirla antes de enviarla.
         </p>
       </header>
 
