@@ -164,7 +164,7 @@ final class ClinicalNoteBuilder
 
     public function addDiagnosis(string $cie10, string $description, bool $primary = false): self
     {
-        $this->diagnoses[] = new Diagnosis($cie10, $description, $primary);
+        $this->diagnoses[] = Diagnosis::of($cie10, $description, $primary);
 
         return $this;
     }

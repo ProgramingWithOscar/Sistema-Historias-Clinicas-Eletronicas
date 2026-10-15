@@ -2,6 +2,7 @@
 import PatternNote from '../ui/PatternNote.vue'
 import { computed, onMounted, reactive, ref } from 'vue'
 import AppIcon from '../ui/AppIcon.vue'
+import Cie10Picker from '../ui/Cie10Picker.vue'
 import { useClinicalData } from '../../composables/useClinicalData'
 import { useRefresh } from '../../composables/useRefresh'
 import { fecha } from '../../utils/format'
@@ -297,10 +298,19 @@ onMounted(() => {
 
         <div class="campo total">
           <label>Diagnósticos (CIE-10)</label>
-          <small class="ayuda">Código internacional del diagnóstico. Por ejemplo <code>I10</code> es hipertensión y <code>E11.9</code> diabetes tipo 2. El primero de la lista es el principal.</small>
+          <small class="ayuda">Busca por nombre o por código y elige de la lista: la descripción oficial la pone el sistema. El primero de la lista es el diagnóstico principal.</small>
+
+          <PatternNote patron="Flyweight">
+            Este buscador no devuelve texto: devuelve una referencia a un concepto compartido. Da
+            igual cuántas consultas usen I10 — existe un solo objeto con su descripción oficial, y
+            cada diagnóstico sólo guarda lo suyo (si es el principal). Por eso el mismo código no
+            puede acabar con dos descripciones distintas, que es justo lo que pasaba antes.
+          </PatternNote>
           <div v-for="(d, i) in diagnosticos" :key="i" class="diagnostico">
-            <input v-model="d.code" type="text" placeholder="I10" class="codigo" />
-            <input v-model="d.description" type="text" placeholder="Hipertensión esencial" />
+            <Cie10Picker
+              :model-value="d"
+              @update:model-value="(v) => Object.assign(d, v)"
+            />
             <button
               v-if="diagnosticos.length > 1"
               type="button"

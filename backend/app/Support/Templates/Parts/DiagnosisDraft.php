@@ -26,7 +26,7 @@ final class DiagnosisDraft
     /** Congela el borrador en el diagnóstico inmutable que va a la nota. */
     public function toDiagnosis(): Diagnosis
     {
-        return new Diagnosis($this->code, $this->description, $this->primary);
+        return Diagnosis::of($this->code, $this->description, $this->primary);
     }
 
     /**

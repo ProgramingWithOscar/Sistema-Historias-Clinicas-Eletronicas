@@ -1,0 +1,27 @@
+code,display,unit,category
+85354-9,Presión arterial,mm[Hg],Signos vitales
+8480-6,Presión arterial sistólica,mm[Hg],Signos vitales
+8462-4,Presión arterial diastólica,mm[Hg],Signos vitales
+8867-4,Frecuencia cardiaca,/min,Signos vitales
+9279-1,Frecuencia respiratoria,/min,Signos vitales
+8310-5,Temperatura corporal,Cel,Signos vitales
+2708-6,Saturación de oxígeno,%,Signos vitales
+59408-5,Saturación de oxígeno por oximetría de pulso,%,Signos vitales
+1558-6,Glucosa en ayunas,mg/dL,Química sanguínea
+2339-0,Glucosa capilar,mg/dL,Química sanguínea
+4548-4,Hemoglobina glicosilada A1c,%,Química sanguínea
+2160-0,Creatinina sérica,mg/dL,Química sanguínea
+2823-3,Potasio sérico,mmol/L,Química sanguínea
+2951-2,Sodio sérico,mmol/L,Química sanguínea
+2093-3,Colesterol total,mg/dL,Perfil lipídico
+2085-9,Colesterol HDL,mg/dL,Perfil lipídico
+13457-7,Colesterol LDL calculado,mg/dL,Perfil lipídico
+2571-8,Triglicéridos,mg/dL,Perfil lipídico
+718-7,Hemoglobina,g/dL,Hemograma
+6690-2,Leucocitos,10*3/uL,Hemograma
+777-3,Plaquetas,10*3/uL,Hemograma
+5902-2,Tiempo de protrombina,s,Coagulación
+6301-6,INR,{INR},Coagulación
+29463-7,Peso corporal,kg,Antropometría
+8302-2,Talla,cm,Antropometría
+39156-5,Índice de masa corporal,kg/m2,Antropometría

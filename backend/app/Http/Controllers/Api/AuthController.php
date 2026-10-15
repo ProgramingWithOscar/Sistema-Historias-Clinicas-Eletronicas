@@ -79,7 +79,7 @@ class AuthController extends Controller
         );
 
         return response()->json([
-            'user' => $user->only(['id', 'name', 'email']),
+            'user' => self::present($user),
             'request_id' => $audit->requestId(),
         ]);
     }
@@ -119,6 +119,21 @@ class AuthController extends Controller
             request: $request,
         );
 
-        return response()->json($user->only(['id', 'name', 'email']));
+        return response()->json(self::present($user));
+    }
+
+    /**
+     * Identidad de quien trabaja, con su rol y lo que éste le permite ver.
+     *
+     * @return array<string, mixed>
+     */
+    private static function present(User $user): array
+    {
+        return [
+            ...$user->only(['id', 'name', 'email']),
+            'role' => $user->role->value,
+            'role_label' => $user->role->label(),
+            'scope' => $user->role->scope(),
+        ];
     }
 }

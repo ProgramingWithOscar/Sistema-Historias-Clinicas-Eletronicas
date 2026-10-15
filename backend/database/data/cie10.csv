@@ -1,0 +1,31 @@
+code,description,chapter
+I10,Hipertensión esencial (primaria),IX - Enfermedades del sistema circulatorio
+I11.9,Enfermedad cardíaca hipertensiva sin insuficiencia cardíaca,IX - Enfermedades del sistema circulatorio
+I16.0,Urgencia hipertensiva,IX - Enfermedades del sistema circulatorio
+I20.0,Angina inestable,IX - Enfermedades del sistema circulatorio
+I21.9,Infarto agudo del miocardio sin otra especificación,IX - Enfermedades del sistema circulatorio
+I48,Fibrilación y aleteo auricular,IX - Enfermedades del sistema circulatorio
+I50.9,Insuficiencia cardíaca no especificada,IX - Enfermedades del sistema circulatorio
+E11.9,Diabetes mellitus tipo 2 sin complicaciones,IV - Enfermedades endocrinas y metabólicas
+E11.2,Diabetes mellitus tipo 2 con complicaciones renales,IV - Enfermedades endocrinas y metabólicas
+E66.9,Obesidad no especificada,IV - Enfermedades endocrinas y metabólicas
+E78.5,Hiperlipidemia no especificada,IV - Enfermedades endocrinas y metabólicas
+E03.9,Hipotiroidismo no especificado,IV - Enfermedades endocrinas y metabólicas
+J06.9,Infección aguda de las vías respiratorias superiores,X - Enfermedades del sistema respiratorio
+J18.9,Neumonía no especificada,X - Enfermedades del sistema respiratorio
+J44.9,Enfermedad pulmonar obstructiva crónica no especificada,X - Enfermedades del sistema respiratorio
+J45.9,Asma no especificada,X - Enfermedades del sistema respiratorio
+G44.2,Cefalea tensional,VI - Enfermedades del sistema nervioso
+G40.9,Epilepsia no especificada,VI - Enfermedades del sistema nervioso
+N18.9,Enfermedad renal crónica no especificada,XIV - Enfermedades del sistema genitourinario
+N39.0,Infección de vías urinarias de sitio no especificado,XIV - Enfermedades del sistema genitourinario
+K21.9,Enfermedad por reflujo gastroesofágico sin esofagitis,XI - Enfermedades del sistema digestivo
+K29.7,Gastritis no especificada,XI - Enfermedades del sistema digestivo
+M54.5,Lumbago no especificado,XIII - Enfermedades del sistema osteomuscular
+M79.7,Fibromialgia,XIII - Enfermedades del sistema osteomuscular
+F41.1,Trastorno de ansiedad generalizada,V - Trastornos mentales y del comportamiento
+F32.9,Episodio depresivo no especificado,V - Trastornos mentales y del comportamiento
+A09,Diarrea y gastroenteritis de presunto origen infeccioso,I - Enfermedades infecciosas y parasitarias
+Z00.0,Examen médico general,XXI - Factores que influyen en el estado de salud
+Z34.9,Supervisión de embarazo normal no especificado,XXI - Factores que influyen en el estado de salud
+R51,Cefalea,XVIII - Síntomas y signos no clasificados en otra parte

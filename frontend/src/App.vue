@@ -7,6 +7,7 @@ import CareView from './components/views/CareView.vue'
 import DeviceReadingsView from './components/views/DeviceReadingsView.vue'
 import EncountersView from './components/views/EncountersView.vue'
 import InteractionsView from './components/views/InteractionsView.vue'
+import RecordView from './components/views/RecordView.vue'
 import ProtocolsView from './components/views/ProtocolsView.vue'
 import InteroperabilityView from './components/views/InteroperabilityView.vue'
 import OverviewView from './components/views/OverviewView.vue'
@@ -21,6 +22,7 @@ const { current } = useNavigation()
 const vistas = {
   overview: OverviewView,
   care: CareView,
+  record: RecordView,
   readings: DeviceReadingsView,
   encounters: EncountersView,
   protocols: ProtocolsView,

@@ -62,7 +62,7 @@ class ClinicalEncounterController extends Controller
             metadata: [
                 'encounter_type' => $note->type->value,
                 'patient_id' => $note->patientId,
-                'primary_diagnosis' => $note->primaryDiagnosis()?->code,
+                'primary_diagnosis' => $note->primaryDiagnosis()?->code(),
                 'prescriptions' => count($note->prescriptions),
                 'interaction_warning' => $report?->mostSevere()?->severity->value,
             ],

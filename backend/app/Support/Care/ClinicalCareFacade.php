@@ -7,12 +7,15 @@ use App\Models\User;
 use App\Support\Audit\AuditLogger;
 use App\Support\Encounters\EncounterDirectorResolver;
 use App\Support\Encounters\Parts\Prescription;
+use App\Support\Interactions\AllergyChecker;
 use App\Support\Interactions\InteractionCheckerResolver;
+use App\Support\Interactions\InteractionReport;
 use App\Support\Interop\ClinicalExchangeFactoryResolver;
 use App\Support\Interop\ClinicalRecordExporter;
 use App\Support\Templates\TemplateLibrary;
 use App\Support\Treatments\TreatmentProtocolCatalog;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 
 /**
  * FACHADA del patrón Facade (GoF).
@@ -120,6 +123,20 @@ final class ClinicalCareFacade
         if (count($principios) >= 2) {
             $report = $this->interactions->for()->check($principios);
             $steps[] = 'fórmula verificada contra la fuente de interacciones';
+        }
+
+        // Fármaco-alergia: se comprueba aunque haya un solo medicamento, porque
+        // un único fármaco al que el paciente es alérgico ya es motivo de alerta.
+        $alergias = (new AllergyChecker)->check($patient, $principios);
+
+        if ($alergias !== []) {
+            $report = new InteractionReport(
+                interactions: [...$alergias, ...($report?->interactions ?? [])],
+                checkedDrugs: $principios,
+                source: $report?->source ?? 'historia_clinica',
+                checkedAt: Carbon::now(),
+            );
+            $steps[] = 'alergias del paciente contrastadas con la fórmula';
         }
 
         // 5. ABSTRACT FACTORY + DECORATOR — generar el documento, si se pidió.

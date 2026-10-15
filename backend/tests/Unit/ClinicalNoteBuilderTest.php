@@ -143,7 +143,7 @@ class ClinicalNoteBuilderTest extends TestCase
         $this->assertSame(TriageLevel::II, $nota->triage);
         $this->assertCount(1, $nota->vitalSigns);
         $this->assertCount(1, $nota->prescriptions);
-        $this->assertSame('I20.0', $nota->primaryDiagnosis()->code);
+        $this->assertSame('I20.0', $nota->primaryDiagnosis()->code());
     }
 
     #[Test]
@@ -155,7 +155,7 @@ class ClinicalNoteBuilderTest extends TestCase
             ->build();
 
         // El primero de la lista es I20.0, pero el marcado es el segundo.
-        $this->assertSame('E11.9', $nota->primaryDiagnosis()->code);
+        $this->assertSame('E11.9', $nota->primaryDiagnosis()->code());
     }
 
     #[Test]

@@ -5,12 +5,14 @@ use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\ClinicalCareController;
 use App\Http\Controllers\Api\ClinicalEncounterController;
 use App\Http\Controllers\Api\ClinicalExportController;
+use App\Http\Controllers\Api\ClinicalRecordController;
 use App\Http\Controllers\Api\ClinicalTemplateController;
 use App\Http\Controllers\Api\DeviceReadingController;
 use App\Http\Controllers\Api\InteractionCheckController;
 use App\Http\Controllers\Api\PingController;
 use App\Http\Controllers\Api\SessionController;
 use App\Http\Controllers\Api\TreatmentProtocolController;
+use App\Http\Controllers\Api\VocabularyController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -66,6 +68,19 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/treatment-protocols', [TreatmentProtocolController::class, 'index']);
     Route::get('/treatment-protocols/{key}', [TreatmentProtocolController::class, 'show']);
     Route::post('/treatment-protocols/{key}/safety-check', [TreatmentProtocolController::class, 'safetyCheck']);
+
+    // Historia clínica de un paciente: el patrón Proxy controla qué parte del
+    // expediente ve cada rol y audita también los accesos denegados.
+    Route::get('/patients', [ClinicalRecordController::class, 'patients']);
+    Route::get('/clinical-records/{patient}', [ClinicalRecordController::class, 'show']);
+    Route::get('/clinical-records/{patient}/encounters', [ClinicalRecordController::class, 'encounters']);
+    Route::post('/clinical-records/{patient}/export', [ClinicalRecordController::class, 'export']);
+
+    // Vocabularios clínicos: el patrón Flyweight comparte una sola instancia
+    // de cada código entre todas las consultas que lo referencien.
+    Route::get('/vocabulary/cie10', [VocabularyController::class, 'cie10']);
+    Route::get('/vocabulary/loinc', [VocabularyController::class, 'loinc']);
+    Route::get('/vocabulary/stats', [VocabularyController::class, 'stats']);
 
     Route::get('/user', function (Request $request) {
         return $request->user();

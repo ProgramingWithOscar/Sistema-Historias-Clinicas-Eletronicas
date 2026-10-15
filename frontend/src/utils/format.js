@@ -27,6 +27,11 @@ export const acciones = {
   'hce.interaction.checked': 'Interacciones verificadas',
   'hce.protocol.safety_checked': 'Protocolo verificado',
   'hce.care.completed': 'Atención completa',
+  'hce.record.patient': 'Identificación consultada',
+  'hce.record.summary': 'Resumen del expediente',
+  'hce.record.vitals': 'Signos vitales consultados',
+  'hce.record.encounters': 'Notas de atención consultadas',
+  'hce.record.export': 'Historia exportada desde el expediente',
 }
 
 /** Tipos de atención que atiende el resolver de directores del backend. */

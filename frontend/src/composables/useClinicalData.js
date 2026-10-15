@@ -14,6 +14,7 @@ const encounterTypes = ref([])
 const templates = ref([])
 const interactionSources = ref([])
 const protocols = ref([])
+const patients = ref([])
 const error = ref(null)
 
 async function cargar(recurso, destino) {
@@ -39,6 +40,7 @@ export function useClinicalData() {
     templates,
     interactionSources,
     protocols,
+    patients,
     error,
 
     criticas: computed(() => readings.value.filter((r) => r.severity === 'critical').length),
@@ -60,6 +62,36 @@ export function useClinicalData() {
     cargarPlantillas: () => cargar('/encounter-templates', templates),
     cargarFuentesInteracciones: () => cargar('/interaction-sources', interactionSources),
     cargarProtocolos: () => cargar('/treatment-protocols', protocols),
+    cargarPacientes: () => cargar('/patients', patients),
+
+    /** Expediente filtrado por el rol de quien lo pide. */
+    async cargarExpediente(id) {
+      const { data } = await api(`/clinical-records/${id}`)
+      return data
+    },
+
+    /**
+     * Pide las notas por la puerta directa.
+     *
+     * Sirve para comprobar que el control no depende de que la interfaz oculte
+     * el botón: si el rol no puede, el servidor responde 403 igual.
+     */
+    async intentarVerNotas(id) {
+      const { data } = await api(`/clinical-records/${id}/encounters`)
+      return data
+    },
+
+    /**
+     * Busca en el vocabulario clínico controlado.
+     *
+     * Lo que vuelve son conceptos compartidos: el mismo código devuelve siempre
+     * la misma descripción oficial, venga de donde venga la consulta.
+     */
+    async buscarVocabulario(sistema, q) {
+      if (!q || q.trim().length < 2) return []
+      const { data } = await api(`/vocabulary/${sistema}?q=${encodeURIComponent(q)}`)
+      return data
+    },
 
     /**
      * Atención completa en UNA petición.

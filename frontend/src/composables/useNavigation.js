@@ -24,6 +24,13 @@ const sections = [
     description: 'Documenta la consulta, revisa la fórmula y genera el documento, todo de una vez.',
   },
   {
+    id: 'record',
+    label: 'Expediente',
+    icon: 'shield',
+    title: 'Expediente del paciente',
+    description: 'Consulta la historia clínica. Lo que ves depende de tu rol.',
+  },
+  {
     id: 'readings',
     label: 'Signos vitales',
     icon: 'activity',

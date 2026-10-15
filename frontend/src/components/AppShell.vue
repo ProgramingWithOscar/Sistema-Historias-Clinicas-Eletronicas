@@ -60,6 +60,8 @@ const iniciales = (nombre) =>
           <li>Composite</li>
           <li>Decorator</li>
           <li>Facade</li>
+          <li>Flyweight</li>
+          <li>Proxy</li>
         </ul>
       </div>
     </aside>
@@ -101,7 +103,7 @@ const iniciales = (nombre) =>
             <span class="avatar" aria-hidden="true">{{ iniciales(user.name) }}</span>
             <span class="user-text solo-ancho">
               <strong>{{ user.name }}</strong>
-              <small>{{ user.email }}</small>
+              <small>{{ user.role_label ?? user.email }}</small>
             </span>
           </div>
 
@@ -135,8 +137,8 @@ const iniciales = (nombre) =>
 .sidebar {
   display: flex;
   flex-direction: column;
-  gap: 24px;
-  padding: 20px 16px;
+  gap: 16px;
+  padding: 18px 16px;
   border-right: 1px solid var(--border);
   background: var(--surface);
 
@@ -190,7 +192,7 @@ nav ul,
 nav ul {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
 }
 
 /* La navegación nunca se comprime; si la ventana es muy baja, lo que cede es
@@ -206,9 +208,9 @@ nav {
   align-items: center;
   gap: 11px;
   font: inherit;
-  font-size: 15px;
+  font-size: 14.5px;
   text-align: left;
-  padding: 10px 12px;
+  padding: 8px 11px;
   border: none;
   border-radius: 8px;
   color: var(--text);
@@ -231,28 +233,29 @@ nav {
 .sidebar-foot {
   flex: 0 1 auto;
   margin-top: auto;
-  padding-top: 16px;
+  padding-top: 12px;
   border-top: 1px solid var(--border);
   overflow: hidden;
 }
 
 .patrones {
-  font-size: 12px;
+  font-size: 10.5px;
   text-transform: uppercase;
   letter-spacing: 0.08em;
   opacity: 0.7;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
 }
 
 .chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 4px;
 }
 
 .chips li {
-  font-size: 12px;
-  padding: 4px 9px;
+  font-size: 10.5px;
+  padding: 2px 7px;
+  line-height: 1.5;
   border-radius: 20px;
   color: var(--accent);
   background: var(--accent-bg);

@@ -7,6 +7,7 @@ use App\Models\DeviceReading;
 use App\Models\User;
 use App\Support\Encounters\EncounterDirectorResolver;
 use App\Support\Iot\DeviceReadingFactoryResolver;
+use App\Support\Records\UserRole;
 use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
@@ -32,6 +33,7 @@ class DatabaseSeeder extends Seeder
             [
                 'name' => 'Dra. Helena Ruiz',
                 'password' => Hash::make('password'),
+                'role' => UserRole::Medico,
                 'document_type' => 'CC',
                 'document_number' => '1032456789',
                 'birth_date' => '1984-02-19',
@@ -47,6 +49,28 @@ class DatabaseSeeder extends Seeder
                 'document_type' => 'CC',
                 'document_number' => '52847391',
                 'birth_date' => '1985-04-12',
+                'allergies' => ['Penicilina'],
+                'email_verified_at' => now(),
+            ],
+        );
+
+        // Dos cuentas más para poder demostrar el control de acceso por rol.
+        User::firstOrCreate(
+            ['email' => 'enfermero@hce.test'],
+            [
+                'name' => 'Enf. Carlos Mendoza',
+                'password' => Hash::make('password'),
+                'role' => UserRole::Enfermero,
+                'email_verified_at' => now(),
+            ],
+        );
+
+        User::firstOrCreate(
+            ['email' => 'admin@hce.test'],
+            [
+                'name' => 'Laura Gómez — Admisiones',
+                'password' => Hash::make('password'),
+                'role' => UserRole::Administrativo,
                 'email_verified_at' => now(),
             ],
         );
