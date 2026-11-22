@@ -7,13 +7,20 @@ import { useClinicalData } from '../../composables/useClinicalData'
 const {
   standards,
   seals,
+  patients,
   exportacion,
   error,
   cargarEstandares,
   cargarSellos,
+  cargarPacientes,
   exportarHistoria,
   abrirDocumento,
 } = useClinicalData()
+
+// De quién es la historia que se va a compartir. Sin esto el backend exporta
+// la del profesional conectado, que es su propio expediente y no el del
+// paciente que se está remitiendo.
+const paciente = ref('')
 
 const standard = ref('fhir_r4')
 const generando = ref(false)
@@ -53,7 +60,7 @@ async function generar() {
 
   try {
     apertura.value = null
-    const salida = await exportarHistoria(standard.value, aplicados.value)
+    const salida = await exportarHistoria(standard.value, aplicados.value, paciente.value)
     aviso.value = {
       tono: 'success',
       texto: `${salida.label}: ${salida.observations} observación(es) en ${salida.filename}`,
@@ -85,6 +92,7 @@ async function copiar() {
 onMounted(() => {
   cargarEstandares()
   cargarSellos()
+  cargarPacientes()
 })
 </script>
 
@@ -104,6 +112,16 @@ onMounted(() => {
           firmarla, cifrarla o comprimirla antes de enviarla.
         </p>
       </header>
+
+      <div class="campo">
+        <label for="pac-export">Paciente</label>
+        <select id="pac-export" v-model="paciente">
+          <option value="">Elige un paciente…</option>
+          <option v-for="p in patients" :key="p.id" :value="p.id">
+            {{ p.name }}<template v-if="p.document"> — {{ p.document }}</template>
+          </option>
+        </select>
+      </div>
 
       <div class="familias">
         <button
@@ -152,10 +170,17 @@ onMounted(() => {
       </div>
 
       <div class="acciones">
-        <button type="button" class="btn" :disabled="generando || !standards.length" @click="generar">
+        <button
+          type="button"
+          class="btn"
+          :disabled="generando || !standards.length || !paciente"
+          @click="generar"
+        >
           <AppIcon name="share" :size="17" />
           {{ generando ? 'Generando...' : 'Exportar historia' }}
         </button>
+
+        <p v-if="!paciente" class="nota">Elige primero de qué paciente es la historia.</p>
 
         <p v-if="familia && !familia.identifies_patient" class="nota disociado">
           Esta familia sustituye al paciente por un seudónimo y agrupa la edad: ningún producto
@@ -226,6 +251,18 @@ onMounted(() => {
 .nota {
   font-size: 13.5px;
   max-width: 72ch;
+}
+
+.campo {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 420px;
+  margin-bottom: 20px;
+}
+
+.campo label {
+  font-size: 13px;
 }
 
 .familias {

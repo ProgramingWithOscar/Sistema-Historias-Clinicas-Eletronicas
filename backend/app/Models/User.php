@@ -12,7 +12,7 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
 
-#[Fillable(['name', 'email', 'password', 'role', 'document_type', 'document_number', 'birth_date', 'allergies'])]
+#[Fillable(['name', 'email', 'password', 'role', 'document_type', 'document_number', 'birth_date', 'is_pregnant', 'allergies'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
 {
@@ -34,6 +34,8 @@ class User extends Authenticatable
             // declara un método role() porque chocaría con el atributo.
             'role' => UserRole::class,
             'allergies' => 'array',
+            'review_required_at' => 'datetime',
+            'is_pregnant' => 'boolean',
         ];
     }
 

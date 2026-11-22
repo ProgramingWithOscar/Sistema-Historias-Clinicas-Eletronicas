@@ -2,6 +2,9 @@
 
 namespace App\Support\Iot\Readings;
 
+use App\Support\Iot\Interpretation\AdultInterpretation;
+use App\Support\Iot\Interpretation\ReadingInterpretation;
+
 /**
  * PRODUCTO CONCRETO: glucemia capilar.
  *
@@ -39,24 +42,15 @@ final class GlucoseReading implements ClinicalReading
         return 'mg/dL';
     }
 
+    /** Criterio por defecto: el del adulto, el mismo que hubo siempre. */
     public function severity(): ReadingSeverity
     {
-        // Hipoglucemia severa: riesgo inmediato con independencia del ayuno.
-        if ($this->mgPerDl < 54) {
-            return ReadingSeverity::Critical;
-        }
+        return $this->interpretWith(new AdultInterpretation);
+    }
 
-        if ($this->mgPerDl < 70 || $this->mgPerDl > 250) {
-            return $this->mgPerDl > 400
-                ? ReadingSeverity::Critical
-                : ReadingSeverity::Warning;
-        }
-
-        $limiteSuperior = $this->fasting ? 126.0 : 180.0;
-
-        return $this->mgPerDl > $limiteSuperior
-            ? ReadingSeverity::Warning
-            : ReadingSeverity::Normal;
+    public function interpretWith(ReadingInterpretation $strategy): ReadingSeverity
+    {
+        return $strategy->glucose($this->mgPerDl, $this->fasting);
     }
 
     public function components(): array

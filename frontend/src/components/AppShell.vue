@@ -62,6 +62,15 @@ const iniciales = (nombre) =>
           <li>Facade</li>
           <li>Flyweight</li>
           <li>Proxy</li>
+          <li>Iterator</li>
+          <li>Mediator</li>
+          <li>Memento</li>
+          <li>Observer</li>
+          <li>State</li>
+          <li>Visitor</li>
+          <li>Command</li>
+          <li>Strategy</li>
+          <li>Template Method</li>
         </ul>
       </div>
     </aside>
@@ -148,7 +157,11 @@ const iniciales = (nombre) =>
   top: 0;
   height: 100svh;
   box-sizing: border-box;
-  overflow: hidden;
+
+  /* Con 15 secciones y 20 patrones el menú ya no cabe en pantallas bajas:
+     se desplaza por dentro en lugar de cortar el pie. */
+  overflow-y: auto;
+  scrollbar-width: thin;
 }
 
 .brand {
@@ -195,8 +208,8 @@ nav ul {
   gap: 3px;
 }
 
-/* La navegación nunca se comprime; si la ventana es muy baja, lo que cede es
-   el pie decorativo, no los enlaces. */
+/* Ni la navegación ni el pie se comprimen: si la ventana es muy baja, el
+   sidebar se desplaza por dentro. */
 .brand,
 nav {
   flex: none;
@@ -231,11 +244,10 @@ nav {
 }
 
 .sidebar-foot {
-  flex: 0 1 auto;
+  flex: none;
   margin-top: auto;
   padding-top: 12px;
   border-top: 1px solid var(--border);
-  overflow: hidden;
 }
 
 .patrones {

@@ -2,6 +2,9 @@
 
 namespace App\Support\Iot\Readings;
 
+use App\Support\Iot\Interpretation\AdultInterpretation;
+use App\Support\Iot\Interpretation\ReadingInterpretation;
+
 /**
  * PRODUCTO CONCRETO: saturación de oxígeno (SpO2).
  */
@@ -33,15 +36,15 @@ final class OxygenSaturationReading implements ClinicalReading
         return '%';
     }
 
+    /** Criterio por defecto: el del adulto, el mismo que hubo siempre. */
     public function severity(): ReadingSeverity
     {
-        if ($this->percentage < 90) {
-            return ReadingSeverity::Critical;
-        }
+        return $this->interpretWith(new AdultInterpretation);
+    }
 
-        return $this->percentage < 95
-            ? ReadingSeverity::Warning
-            : ReadingSeverity::Normal;
+    public function interpretWith(ReadingInterpretation $strategy): ReadingSeverity
+    {
+        return $strategy->oxygenSaturation($this->percentage);
     }
 
     public function components(): array

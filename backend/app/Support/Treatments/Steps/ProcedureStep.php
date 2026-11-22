@@ -3,6 +3,7 @@
 namespace App\Support\Treatments\Steps;
 
 use App\Support\Treatments\Contracts\TreatmentComponent;
+use App\Support\Treatments\Visitors\TreatmentVisitor;
 
 /**
  * LEAF: un control, un procedimiento o un laboratorio.
@@ -18,6 +19,11 @@ final class ProcedureStep implements TreatmentComponent
         /** Día del tratamiento en que se realiza, contado desde el inicio de la fase. */
         private readonly int $onDay = 1,
     ) {}
+
+    public function onDay(): int
+    {
+        return $this->onDay;
+    }
 
     public function label(): string
     {
@@ -51,6 +57,12 @@ final class ProcedureStep implements TreatmentComponent
     public function stepCount(): int
     {
         return 1;
+    }
+
+    /** Doble despacho: el nodo se identifica ante el visitante. */
+    public function accept(TreatmentVisitor $visitor): mixed
+    {
+        return $visitor->visitProcedure($this);
     }
 
     public function toArray(): array

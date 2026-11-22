@@ -112,6 +112,67 @@ export function useClinicalData() {
     },
 
     /**
+     * Pasos del protocolo ya recorridos por el backend (patrón Iterator): una
+     * lista plana, opcionalmente filtrada por tipo de paso o por día.
+     */
+    async recorrerProtocolo(key, { kind = null, day = null } = {}) {
+      const params = new URLSearchParams()
+      if (kind) params.set('kind', kind)
+      if (day) params.set('day', day)
+      const qs = params.toString()
+      const { data } = await api(`/treatment-protocols/${key}/steps${qs ? `?${qs}` : ''}`)
+      return data
+    },
+
+    /** Alertas dirigidas al rol de quien tiene la sesión (patrón Mediator). */
+    async cargarAlertas(status = 'pending') {
+      return api(`/clinical-alerts?status=${status}`)
+    },
+
+    async atenderAlerta(id) {
+      const { data } = await api(`/clinical-alerts/${id}/acknowledge`, { method: 'POST' })
+      return data
+    },
+
+    /**
+     * Borradores de nota (patrón Memento). Todas las operaciones devuelven el
+     * borrador completo con su lista de versiones, así la vista sólo pinta.
+     */
+    async cargarBorradores() {
+      const { data } = await api('/clinical-drafts')
+      return data
+    },
+    async abrirBorradorNota(id) {
+      const { data } = await api(`/clinical-drafts/${id}`)
+      return data
+    },
+    async crearBorradorNota(body) {
+      const { data } = await api('/clinical-drafts', { method: 'POST', body })
+      return data
+    },
+    async editarBorradorNota(id, cambios) {
+      const { data } = await api(`/clinical-drafts/${id}`, { method: 'PATCH', body: cambios })
+      return data
+    },
+    async deshacerBorrador(id) {
+      const { data } = await api(`/clinical-drafts/${id}/undo`, { method: 'POST' })
+      return data
+    },
+    async rehacerBorrador(id) {
+      const { data } = await api(`/clinical-drafts/${id}/redo`, { method: 'POST' })
+      return data
+    },
+    async restaurarVersionBorrador(id, version) {
+      const { data } = await api(`/clinical-drafts/${id}/versions/${version}/restore`, { method: 'POST' })
+      return data
+    },
+    async finalizarBorrador(id) {
+      const { data } = await api(`/clinical-drafts/${id}/finalize`, { method: 'POST' })
+      await cargar('/clinical-encounters', encounters)
+      return data
+    },
+
+    /**
      * Verifica el protocolo completo. El backend recolecta los medicamentos de
      * todo el árbol —aunque estén en fases distintas— y los verifica juntos.
      */
@@ -160,35 +221,103 @@ export function useClinicalData() {
       ])
     },
 
-    async registrarLectura(deviceType, payload) {
-      const { data } = await api('/device-readings', {
+    async registrarLectura(deviceType, payload, patientId = null) {
+      const { data, meta } = await api('/device-readings', {
         method: 'POST',
-        body: { device_type: deviceType, payload },
+        body: {
+          device_type: deviceType,
+          payload,
+          // Sin paciente explícito la lectura se atribuye a quien tiene la
+          // sesión abierta, que no es lo que se quiere al atender a otro.
+          ...(patientId ? { patient_id: patientId } : {}),
+        },
       })
       readings.value = [data, ...readings.value]
+      // OBSERVER: el backend informa a qué suscriptores llegó la lectura.
+      return { ...data, notified: meta?.notified ?? [] }
+    },
+
+    /** Criterios de interpretación (Strategy) y el que aplica a un paciente. */
+    async cargarCriterios(patientId = null) {
+      return api(`/reading-interpretations${patientId ? `?patient_id=${patientId}` : ''}`)
+    },
+    async marcarGestacion(patientId, isPregnant) {
+      const { data } = await api(`/patients/${patientId}/profile`, {
+        method: 'PATCH',
+        body: { is_pregnant: isPregnant },
+      })
+      return data
+    },
+
+    /** Órdenes clínicas (patrón Command). */
+    async cargarOrdenes(patientId = null) {
+      return api(`/clinical-orders${patientId ? `?patient_id=${patientId}` : ''}`)
+    },
+    async darOrden(body) {
+      const { data } = await api('/clinical-orders', { method: 'POST', body })
+      return data
+    },
+    async anularOrden(id, reason) {
+      const { data } = await api(`/clinical-orders/${id}/undo`, { method: 'POST', body: { reason } })
+      return data
+    },
+
+    /** Reportes institucionales (patrón Template Method). */
+    async cargarReportes() {
+      const { data } = await api('/reports')
+      return data
+    },
+    async generarReporte(key, filtros = {}) {
+      const qs = new URLSearchParams(Object.entries(filtros).filter(([, v]) => v)).toString()
+      const { data } = await api(`/reports/${key}${qs ? `?${qs}` : ''}`)
+      return data
+    },
+
+    /** Tendencias de signos vitales que mantiene un observador del canal. */
+    async cargarTendencias(patientId = null) {
+      return api(`/vital-trends${patientId ? `?patient_id=${patientId}` : ''}`)
+    },
+
+    /** Reporte del protocolo calculado por un visitante (cost | fhir | checklist). */
+    async reporteProtocolo(key, report) {
+      return api(`/treatment-protocols/${key}/reports/${report}`)
+    },
+
+    /** Tratamientos asignados a pacientes (patrón State). */
+    async cargarTratamientos(patientId = null) {
+      const { data } = await api(`/patient-treatments${patientId ? `?patient_id=${patientId}` : ''}`)
+      return data
+    },
+    async asignarTratamiento(body) {
+      const { data } = await api('/patient-treatments', { method: 'POST', body })
+      return data
+    },
+    async accionTratamiento(id, action, reason = null) {
+      const { data } = await api(`/patient-treatments/${id}/${action}`, {
+        method: 'POST',
+        body: reason ? { reason } : {},
+      })
       return data
     },
 
     /**
-     * Pide el documento de intercambio. El único dato que viaja es el estándar:
-     * la familia de serializadores la elige el backend.
+     * Pide el documento de intercambio de un paciente.
+     *
+     * Del formato sólo viaja el nombre del estándar: qué familia de
+     * serializadores lo produce lo decide el backend.
      */
-    async exportarHistoria(standard, seals = []) {
+    async exportarHistoria(standard, seals = [], patientId = null) {
       const { data } = await api('/clinical-exports', {
         method: 'POST',
-        body: { standard, ...(seals.length ? { seals } : {}) },
+        body: {
+          standard,
+          // Sin paciente explícito el backend exporta la historia de quien
+          // tiene la sesión abierta, que no es lo que se quiere al compartir.
+          ...(patientId ? { patient_id: patientId } : {}),
+          ...(seals.length ? { seals } : {}),
+        },
       })
       exportacion.value = data
-      return data
-    },
-
-    /**
-     * Envía la nota de atención. El backend la construye paso a paso: si queda
-     * incompleta responde 422 con la lista de secciones que faltan.
-     */
-    async registrarAtencion(payload) {
-      const { data } = await api('/clinical-encounters', { method: 'POST', body: payload })
-      encounters.value = [data, ...encounters.value]
       return data
     },
   }

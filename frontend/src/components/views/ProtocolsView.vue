@@ -5,7 +5,7 @@ import AppIcon from '../ui/AppIcon.vue'
 import TreeNode from '../ui/TreeNode.vue'
 import { useClinicalData } from '../../composables/useClinicalData'
 
-const { protocols, error, cargarProtocolos, cargarArbolProtocolo, verificarProtocolo } =
+const { protocols, error, cargarProtocolos, cargarArbolProtocolo, verificarProtocolo, recorrerProtocolo, reporteProtocolo } =
   useClinicalData()
 
 const seleccionado = ref(null)
@@ -14,14 +14,76 @@ const cargando = ref(false)
 const verificando = ref(false)
 const seguridad = ref(null)
 
+// Recorrido del plan (patrón Iterator): el backend entrega la lista plana.
+const tiposPaso = [
+  { value: '', label: 'Todos los pasos' },
+  { value: 'medication', label: 'Sólo medicamentos' },
+  { value: 'procedure', label: 'Sólo controles y exámenes' },
+  { value: 'education', label: 'Sólo educación' },
+]
+const etiquetaTipo = { medication: 'Medicamento', procedure: 'Control', education: 'Educación' }
+const tipoPaso = ref('')
+const dia = ref('')
+const recorrido = ref(null)
+const errorRecorrido = ref(null)
+
+async function recorrer() {
+  errorRecorrido.value = null
+
+  try {
+    recorrido.value = await recorrerProtocolo(seleccionado.value, {
+      kind: tipoPaso.value || null,
+      day: dia.value || null,
+    })
+  } catch (e) {
+    recorrido.value = null
+    errorRecorrido.value = e.errors?.day?.[0] ?? e.errors?.kind?.[0] ?? e.message
+  }
+}
+
+// Reportes del protocolo (patrón Visitor): tres operaciones sobre el mismo árbol.
+const reportes = [
+  { key: 'cost', label: 'Costo estimado' },
+  { key: 'checklist', label: 'Checklist de enfermería' },
+  { key: 'fhir', label: 'CarePlan FHIR' },
+]
+const reporte = ref(null)
+const tipoReporte = ref(null)
+const cargandoReporte = ref(false)
+const pesos = new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 })
+
+async function pedirReporte(key) {
+  tipoReporte.value = key
+  reporte.value = null
+  cargandoReporte.value = true
+
+  try {
+    reporte.value = (await reporteProtocolo(seleccionado.value, key)).data
+  } finally {
+    cargandoReporte.value = false
+  }
+}
+
+function rango(paso) {
+  return paso.starts_on_day === paso.ends_on_day
+    ? `Día ${paso.starts_on_day}`
+    : `Días ${paso.starts_on_day}–${paso.ends_on_day}`
+}
+
 async function abrir(key) {
   seleccionado.value = key
   arbol.value = null
   seguridad.value = null
+  recorrido.value = null
+  reporte.value = null
+  tipoReporte.value = null
+  tipoPaso.value = ''
+  dia.value = ''
   cargando.value = true
 
   try {
     arbol.value = await cargarArbolProtocolo(key)
+    await recorrer()
   } finally {
     cargando.value = false
   }
@@ -106,6 +168,145 @@ onMounted(cargarProtocolos)
       </p>
     </section>
 
+    <section v-if="arbol" class="card">
+      <header class="card-head">
+        <h2>
+          Plan día a día
+          <span v-if="recorrido" class="count">{{ recorrido.total }}</span>
+        </h2>
+        <p class="nota">
+          Los mismos pasos del árbol, en orden y con el día del tratamiento en que caen. Escribe un
+          día para ver qué le toca al paciente ese día —por ejemplo, para la llamada de seguimiento
+          de enfermería—.
+        </p>
+      </header>
+
+      <PatternNote patron="Iterator">
+        El árbol no se recorre aquí: el servidor entrega un iterador que baja por fases y subfases
+        con una pila propia y anota a cada paso su fase y su día. Los filtros «tipo» y «día» son
+        iteradores que envuelven a otro, así que se combinan sin conocerse.
+      </PatternNote>
+
+      <form class="filtros-recorrido" @submit.prevent="recorrer">
+        <div class="campo">
+          <label for="tipo-paso">Qué ver</label>
+          <select id="tipo-paso" v-model="tipoPaso" @change="recorrer">
+            <option v-for="t in tiposPaso" :key="t.value" :value="t.value">{{ t.label }}</option>
+          </select>
+        </div>
+        <div class="campo">
+          <label for="dia-tratamiento">Día del tratamiento</label>
+          <input
+            id="dia-tratamiento"
+            v-model="dia"
+            type="number"
+            min="1"
+            :max="arbol.duration_days"
+            :placeholder="`1 a ${arbol.duration_days}`"
+            :aria-invalid="errorRecorrido ? 'true' : 'false'"
+          />
+        </div>
+        <button type="submit" class="btn ghost">Ver</button>
+        <button
+          v-if="dia || tipoPaso"
+          type="button"
+          class="btn ghost"
+          @click="((dia = ''), (tipoPaso = ''), recorrer())"
+        >
+          Quitar filtros
+        </button>
+        <span v-if="errorRecorrido" class="field-error" role="alert">{{ errorRecorrido }}</span>
+      </form>
+
+      <p v-if="recorrido && !recorrido.total" class="vacio">
+        Ningún paso coincide{{ dia ? ` el día ${dia}` : '' }}.
+      </p>
+
+      <ol v-else-if="recorrido" class="pasos">
+        <li v-for="(paso, idx) in recorrido.steps" :key="idx" :class="paso.kind">
+          <span class="dias">{{ rango(paso) }}</span>
+          <div>
+            <strong>{{ paso.label }}</strong>
+            <small>{{ etiquetaTipo[paso.kind] }} · {{ paso.path.join(' › ') }}</small>
+          </div>
+        </li>
+      </ol>
+    </section>
+
+    <section v-if="arbol" class="card">
+      <header class="card-head">
+        <h2>Reportes del protocolo</h2>
+        <div class="segmentos" role="group" aria-label="Reporte">
+          <button
+            v-for="r in reportes"
+            :key="r.key"
+            type="button"
+            class="btn ghost pequeno"
+            :aria-pressed="tipoReporte === r.key"
+            @click="pedirReporte(r.key)"
+          >
+            {{ r.label }}
+          </button>
+        </div>
+        <p class="nota">
+          Lo que cuesta el plan para la EPS, la lista de chequeo para enfermería y el plan en
+          formato FHIR para enviar a otra institución.
+        </p>
+      </header>
+
+      <PatternNote patron="Visitor">
+        Las tres son operaciones nuevas sobre el árbol y ninguna está escrita en sus nodos: cada una
+        es un «visitante» que recorre el árbol. Cada nodo le dice qué es —medicamento, control,
+        educación— y el visitante aplica su regla. Añadir un cuarto reporte no toca el árbol.
+      </PatternNote>
+
+      <p v-if="cargandoReporte" class="vacio">Calculando...</p>
+
+      <template v-else-if="reporte && tipoReporte === 'cost'">
+        <div class="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Fase</th>
+                <th>Concepto</th>
+                <th>Detalle</th>
+                <th class="num">Subtotal</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="(l, i) in reporte.lines" :key="i">
+                <td>{{ l.phase }}</td>
+                <td>{{ l.concept }}</td>
+                <td>{{ l.detail }}<template v-if="!l.priced"> · sin tarifa</template></td>
+                <td class="num">{{ pesos.format(l.subtotal) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <ul class="subtotales">
+          <li v-for="f in reporte.by_phase" :key="f.phase">
+            <span>{{ f.phase }}</span><strong>{{ pesos.format(f.total) }}</strong>
+          </li>
+          <li class="total"><span>Total del tratamiento</span><strong>{{ pesos.format(reporte.total) }}</strong></li>
+        </ul>
+        <p class="nota pie">{{ reporte.note }}</p>
+      </template>
+
+      <div v-else-if="reporte && tipoReporte === 'checklist'" class="checklist">
+        <div v-for="f in reporte.phases" :key="f.phase">
+          <h3>{{ f.phase }}</h3>
+          <label v-for="(item, i) in f.items" :key="i" :class="item.kind">
+            <input type="checkbox" />
+            {{ item.text }}
+          </label>
+        </div>
+      </div>
+
+      <pre v-else-if="reporte && tipoReporte === 'fhir'" class="json">{{ JSON.stringify(reporte, null, 2) }}</pre>
+
+      <p v-else class="vacio">Elige un reporte.</p>
+    </section>
+
     <section v-if="seguridad" class="card">
       <header class="card-head">
         <h2>
@@ -137,6 +338,161 @@ onMounted(cargarProtocolos)
 </template>
 
 <style scoped>
+.segmentos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.segmentos .btn[aria-pressed='true'] {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-bg);
+}
+
+.subtotales {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 420px;
+  margin: 14px 0 0 auto;
+  padding: 0;
+  font-size: 14px;
+}
+
+.subtotales li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.subtotales strong {
+  font-family: var(--mono);
+  font-weight: 500;
+  color: var(--text-h);
+}
+
+.subtotales li.total {
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  font-size: 15px;
+}
+
+.checklist {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 16px;
+}
+
+.checklist h3 {
+  margin: 0 0 8px;
+  font-size: 14px;
+  color: var(--text-h);
+}
+
+.checklist label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 0;
+  font-size: 13.5px;
+  border-bottom: 1px solid var(--border);
+}
+
+.checklist input {
+  margin-top: 3px;
+  accent-color: var(--accent);
+}
+
+.json {
+  max-height: 420px;
+  overflow: auto;
+  margin: 0;
+  padding: 14px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  border-radius: 10px;
+  color: var(--text-h);
+  background: var(--code-bg);
+}
+
+.filtros-recorrido {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.filtros-recorrido .campo {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 160px;
+}
+
+.filtros-recorrido label {
+  font-size: 13px;
+}
+
+.pasos {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+}
+
+.pasos li {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-left-width: 4px;
+  border-radius: 10px;
+}
+
+.pasos li.medication {
+  border-left-color: var(--accent);
+}
+
+.pasos li.procedure {
+  border-left-color: var(--warning);
+}
+
+.pasos li.education {
+  border-left-color: var(--ok);
+}
+
+.pasos .dias {
+  flex: none;
+  min-width: 92px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  color: var(--text-h);
+}
+
+.pasos strong {
+  display: block;
+  font-weight: 500;
+  color: var(--text-h);
+}
+
+.pasos small {
+  font-size: 12.5px;
+}
+
+@media (max-width: 520px) {
+  .pasos li {
+    flex-direction: column;
+    gap: 4px;
+  }
+}
+
 .nota {
   font-size: 13.5px;
   max-width: 72ch;

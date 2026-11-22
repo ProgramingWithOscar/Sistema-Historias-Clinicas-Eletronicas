@@ -3,6 +3,12 @@
 namespace App\Support\Treatments;
 
 use App\Support\Treatments\Contracts\TreatmentComponent;
+use App\Support\Treatments\Contracts\TreatmentGroup;
+use App\Support\Treatments\Iterators\DailyScheduleIterator;
+use App\Support\Treatments\Iterators\DepthFirstIterator;
+use App\Support\Treatments\Iterators\StepKindIterator;
+use App\Support\Treatments\Iterators\TreatmentIterator;
+use App\Support\Treatments\Visitors\TreatmentVisitor;
 
 /**
  * COMPOSITE: una fase del tratamiento.
@@ -15,7 +21,7 @@ use App\Support\Treatments\Contracts\TreatmentComponent;
  * controla a mitad de camino. Por eso la fase dura lo que dure su hijo más
  * largo, no la suma de todos.
  */
-final class TreatmentPhase implements TreatmentComponent
+final class TreatmentPhase implements TreatmentGroup
 {
     /** @var list<TreatmentComponent> */
     private array $children = [];
@@ -44,6 +50,48 @@ final class TreatmentPhase implements TreatmentComponent
     public function children(): array
     {
         return $this->children;
+    }
+
+    /** Los pasos de una fase corren a la vez. */
+    public function runsInSequence(): bool
+    {
+        return false;
+    }
+
+    /**
+     * AGGREGATE (Iterator): el recorrido por defecto, en orden clínico.
+     *
+     * Permite `foreach ($fase as $paso)` sin saber cuántos niveles tiene el árbol.
+     */
+    public function getIterator(): TreatmentIterator
+    {
+        return new DepthFirstIterator($this);
+    }
+
+    /**
+     * Recorrido a la medida: los filtros se apilan sobre el recorrido base.
+     *
+     * Quien llama elige QUÉ quiere ver; cómo se recorre el árbol sigue siendo
+     * asunto del iterador.
+     */
+    public function steps(?string $kind = null, ?int $day = null): TreatmentIterator
+    {
+        $iterador = $this->getIterator();
+
+        if ($kind !== null) {
+            $iterador = new StepKindIterator($iterador, $kind);
+        }
+
+        if ($day !== null) {
+            $iterador = new DailyScheduleIterator($iterador, $day);
+        }
+
+        return $iterador;
+    }
+
+    public function goal(): ?string
+    {
+        return $this->goal;
     }
 
     public function label(): string
@@ -101,6 +149,12 @@ final class TreatmentPhase implements TreatmentComponent
             fn (TreatmentComponent $hijo) => $hijo->stepCount(),
             $this->children,
         ));
+    }
+
+    /** Doble despacho: el nodo se identifica ante el visitante. */
+    public function accept(TreatmentVisitor $visitor): mixed
+    {
+        return $visitor->visitPhase($this);
     }
 
     public function toArray(): array

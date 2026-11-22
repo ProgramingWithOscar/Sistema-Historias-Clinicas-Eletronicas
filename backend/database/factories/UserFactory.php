@@ -29,7 +29,10 @@ class UserFactory extends Factory
             'email' => fake()->unique()->safeEmail(),
             'document_type' => 'CC',
             'document_number' => (string) fake()->unique()->numberBetween(10_000_000, 99_999_999),
-            'birth_date' => fake()->dateTimeBetween('-85 years', '-18 years')->format('Y-m-d'),
+            // Adulto de 18 a 64 años: es el perfil de la estrategia por defecto (semana 15).
+            // Una edad al azar hasta 85 hacía que algunas lecturas se juzgaran como
+            // adulto mayor y las pruebas fallaran de forma intermitente.
+            'birth_date' => fake()->dateTimeBetween('-64 years', '-19 years')->format('Y-m-d'),
             'email_verified_at' => now(),
             'password' => static::$password ??= Hash::make('password'),
             'remember_token' => Str::random(10),

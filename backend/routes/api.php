@@ -2,14 +2,19 @@
 
 use App\Http\Controllers\Api\AuditLogController;
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\ClinicalAlertController;
 use App\Http\Controllers\Api\ClinicalCareController;
+use App\Http\Controllers\Api\ClinicalDraftController;
 use App\Http\Controllers\Api\ClinicalEncounterController;
 use App\Http\Controllers\Api\ClinicalExportController;
+use App\Http\Controllers\Api\ClinicalOrderController;
 use App\Http\Controllers\Api\ClinicalRecordController;
 use App\Http\Controllers\Api\ClinicalTemplateController;
 use App\Http\Controllers\Api\DeviceReadingController;
 use App\Http\Controllers\Api\InteractionCheckController;
+use App\Http\Controllers\Api\PatientTreatmentController;
 use App\Http\Controllers\Api\PingController;
+use App\Http\Controllers\Api\ReportController;
 use App\Http\Controllers\Api\SessionController;
 use App\Http\Controllers\Api\TreatmentProtocolController;
 use App\Http\Controllers\Api\VocabularyController;
@@ -31,6 +36,12 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/devices', [DeviceReadingController::class, 'devices']);
     Route::get('/device-readings', [DeviceReadingController::class, 'index']);
     Route::post('/device-readings', [DeviceReadingController::class, 'store']);
+    // Observer: cada lectura se publica en un canal y la reciben auditoría,
+    // alertas y tendencias sin que la fábrica sepa que existen.
+    Route::get('/vital-trends', [DeviceReadingController::class, 'trends']);
+    // Strategy: el criterio con que se juzga una lectura depende del paciente.
+    Route::get('/reading-interpretations', [DeviceReadingController::class, 'interpretations']);
+    Route::patch('/patients/{patient}/profile', [DeviceReadingController::class, 'updateProfile']);
 
     // Exportación de la HCE: el patrón Abstract Factory elige, en runtime, la
     // familia completa de serializadores del estándar solicitado.
@@ -67,6 +78,12 @@ Route::middleware('auth:sanctum')->group(function () {
     // y responde las preguntas agregadas sobre cualquiera de sus nodos.
     Route::get('/treatment-protocols', [TreatmentProtocolController::class, 'index']);
     Route::get('/treatment-protocols/{key}', [TreatmentProtocolController::class, 'show']);
+    // Recorridos del protocolo: el patrón Iterator entrega los pasos en orden
+    // clínico, filtrados por tipo o por día, sin exponer la forma del árbol.
+    Route::get('/treatment-protocols/{key}/steps', [TreatmentProtocolController::class, 'steps']);
+    // Reportes del protocolo: el patrón Visitor añade operaciones (costo,
+    // CarePlan FHIR, checklist) sin tocar las clases del árbol.
+    Route::get('/treatment-protocols/{key}/reports/{report}', [TreatmentProtocolController::class, 'report']);
     Route::post('/treatment-protocols/{key}/safety-check', [TreatmentProtocolController::class, 'safetyCheck']);
 
     // Historia clínica de un paciente: el patrón Proxy controla qué parte del
@@ -81,6 +98,41 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/vocabulary/cie10', [VocabularyController::class, 'cie10']);
     Route::get('/vocabulary/loinc', [VocabularyController::class, 'loinc']);
     Route::get('/vocabulary/stats', [VocabularyController::class, 'stats']);
+
+    // Alertas clínicas: el patrón Mediator coordina monitor de signos vitales,
+    // monitor de medicación, notificador del equipo y marca del expediente sin
+    // que ninguno de ellos conozca a los demás.
+    Route::get('/clinical-alerts', [ClinicalAlertController::class, 'index']);
+    Route::post('/clinical-alerts/{alert}/acknowledge', [ClinicalAlertController::class, 'acknowledge']);
+
+    // Borradores de nota: el patrón Memento guarda cada versión sellada y
+    // permite deshacer, rehacer o volver a cualquier versión sin perder ninguna.
+    Route::get('/clinical-drafts', [ClinicalDraftController::class, 'index']);
+    Route::post('/clinical-drafts', [ClinicalDraftController::class, 'store']);
+    Route::get('/clinical-drafts/{draft}', [ClinicalDraftController::class, 'show']);
+    Route::patch('/clinical-drafts/{draft}', [ClinicalDraftController::class, 'update']);
+    Route::post('/clinical-drafts/{draft}/undo', [ClinicalDraftController::class, 'undo']);
+    Route::post('/clinical-drafts/{draft}/redo', [ClinicalDraftController::class, 'redo']);
+    Route::post('/clinical-drafts/{draft}/versions/{version}/restore', [ClinicalDraftController::class, 'restore']);
+    Route::post('/clinical-drafts/{draft}/finalize', [ClinicalDraftController::class, 'finalize']);
+
+    // Tratamientos de pacientes: el patrón State pone el comportamiento de
+    // cada etapa (programado, activo, suspendido…) en su propia clase.
+    Route::get('/patient-treatments', [PatientTreatmentController::class, 'index']);
+    Route::post('/patient-treatments', [PatientTreatmentController::class, 'store']);
+    Route::get('/patient-treatments/{treatment}', [PatientTreatmentController::class, 'show']);
+    Route::post('/patient-treatments/{treatment}/{action}', [PatientTreatmentController::class, 'transition']);
+
+    // Órdenes clínicas: el patrón Command convierte cada orden en un objeto que
+    // se guarda, se ejecuta ahora o desde la cola, y se puede anular.
+    Route::get('/clinical-orders', [ClinicalOrderController::class, 'index']);
+    Route::post('/clinical-orders', [ClinicalOrderController::class, 'store']);
+    Route::post('/clinical-orders/{order}/undo', [ClinicalOrderController::class, 'undo']);
+
+    // Reportes institucionales: el patrón Template Method fija los pasos de
+    // todo reporte (autorizar, reunir, anonimizar, resumir, auditar).
+    Route::get('/reports', [ReportController::class, 'index']);
+    Route::get('/reports/{key}', [ReportController::class, 'show']);
 
     Route::get('/user', function (Request $request) {
         return $request->user();

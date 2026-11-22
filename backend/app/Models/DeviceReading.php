@@ -21,6 +21,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'value',
     'unit',
     'severity',
+    'interpretation',
     'components',
     'patient_id',
     'measured_at',

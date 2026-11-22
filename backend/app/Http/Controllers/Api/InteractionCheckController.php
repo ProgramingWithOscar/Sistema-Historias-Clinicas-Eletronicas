@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreInteractionCheckRequest;
 use App\Models\User;
+use App\Support\Alerts\CareCoordinationMediator;
 use App\Support\Audit\AuditLogger;
 use App\Support\Interactions\InteractionCheckerResolver;
 use Illuminate\Http\JsonResponse;
@@ -20,6 +21,7 @@ class InteractionCheckController extends Controller
 {
     public function __construct(
         private readonly InteractionCheckerResolver $resolver,
+        private readonly CareCoordinationMediator $alerts,
     ) {}
 
     /** Fuentes disponibles y de dónde salen sus datos. */
@@ -47,6 +49,12 @@ class InteractionCheckController extends Controller
             ],
             request: $request,
         );
+
+        // Sólo si la verificación es para un paciente concreto: una consulta
+        // genérica de dos fármacos no tiene expediente que marcar.
+        if ($request->filled('patient_id')) {
+            $this->alerts->medications()->observe($report, $request->integer('patient_id'));
+        }
 
         return response()->json(['data' => $report->toArray()]);
     }

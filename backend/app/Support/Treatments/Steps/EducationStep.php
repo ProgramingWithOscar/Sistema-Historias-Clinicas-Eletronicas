@@ -3,6 +3,7 @@
 namespace App\Support\Treatments\Steps;
 
 use App\Support\Treatments\Contracts\TreatmentComponent;
+use App\Support\Treatments\Visitors\TreatmentVisitor;
 
 /**
  * LEAF: educación al paciente.
@@ -46,6 +47,12 @@ final class EducationStep implements TreatmentComponent
     public function stepCount(): int
     {
         return 1;
+    }
+
+    /** Doble despacho: el nodo se identifica ante el visitante. */
+    public function accept(TreatmentVisitor $visitor): mixed
+    {
+        return $visitor->visitEducation($this);
     }
 
     public function toArray(): array

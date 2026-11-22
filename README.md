@@ -3572,6 +3572,2443 @@ Con esto se cierran los cuatro patrones envolventes del proyecto:
 | **Proxy** | La **mantiene y controla** — decide quién pasa |
 
 
+# Semana 13 — Patrones de comportamiento: Iterator, Mediator y Memento
+
+Los once patrones anteriores eran creacionales o estructurales: decidían
+**cómo se crean** los objetos y **cómo se componen**. Los tres de esta semana
+son de **comportamiento**: deciden **cómo se reparten el trabajo** los objetos
+y **cómo se comunican**. Los tres se apoyan en lo que ya existía:
+
+| Patrón | Módulo nuevo | Se apoya en |
+|---|---|---|
+| **Iterator** | Plan día a día del protocolo (`Support/Treatments/Iterators`) | Composite (semana 8) |
+| **Mediator** | Alertas clínicas (`Support/Alerts`) | Factory Method (IoT), Adapter (interacciones), Facade, Singleton (auditoría) |
+| **Memento** | Borradores de nota con versiones (`Support/Drafts`) | Prototype (plantillas), Facade → Builder (registro final) |
+
+Suite tras la semana 13: **312 pruebas, 1138 aserciones**.
+
+## Patrón de Diseño: Iterator
+
+### ¿Por qué Iterator en este proyecto?
+
+En la semana 8 los protocolos de tratamiento se armaron como un árbol
+(Composite): el protocolo contiene fases, las fases contienen pasos y pueden
+contener subfases. El Composite responde muy bien las preguntas **agregadas**
+—¿cuánto dura el tratamiento?, ¿qué medicamentos lleva?—, pero no resuelve una
+pregunta que en la práctica aparece todo el tiempo: **«dame los pasos, uno por
+uno»**.
+
+Enfermería necesita saber qué le toca al paciente el día 15 para la llamada de
+seguimiento. Farmacia quiere sólo los medicamentos. La agenda quiere sólo los
+controles. Sin un iterador, cada uno de esos clientes tendría que:
+
+1. saber que el árbol tiene fases dentro de fases,
+2. escribir su propia recursión con `children()` e `instanceof`, y
+3. calcular por su cuenta en qué día cae cada paso. Eso depende de cuánto
+   duraron las fases anteriores, porque las fases van en secuencia y los pasos
+   de una fase en paralelo.
+
+Eso es exactamente lo que el patrón Iterator evita: **recorrer una colección sin
+exponer su estructura interna**.
+
+### Casos de uso concretos
+
+*1. Plan día a día del protocolo (implementado)*
+`GET /api/treatment-protocols/{key}/steps?kind=medication&day=40`: lista plana
+de pasos con su fase y su día de inicio y fin.
+
+*2. Agenda de controles de un paciente*
+Recorrer sólo los `procedure` de su protocolo activo para proponer las citas.
+
+*3. Dispensación por farmacia*
+Recorrer sólo los `medication` hasta un día dado para saber cuánto entregar.
+
+### SEMANA 13 - PATRON DE DISEÑO ITERATOR
+
+## Diagrama UML
+
+```mermaid
+classDiagram
+    direction TB
+
+    class IteratorAggregate {
+        <<PHP nativo>>
+        +getIterator() Traversable
+    }
+
+    class TreatmentGroup {
+        <<interface Aggregate>>
+        +children() list
+        +runsInSequence() bool
+        +getIterator() TreatmentIterator
+    }
+
+    class TreatmentProtocol {
+        <<ConcreteAggregate>>
+        +runsInSequence() true
+        +getIterator() TreatmentIterator
+        +steps(kind, day) TreatmentIterator
+    }
+
+    class TreatmentPhase {
+        <<ConcreteAggregate>>
+        +runsInSequence() false
+        +getIterator() TreatmentIterator
+        +steps(kind, day) TreatmentIterator
+    }
+
+    class TreatmentIterator {
+        <<interface Iterator>>
+        +rewind() void
+        +valid() bool
+        +current() StepOccurrence
+        +key() int
+        +next() void
+        +collect() list
+    }
+
+    class DepthFirstIterator {
+        <<ConcreteIterator>>
+        -stack list~IteratorFrame~
+        -current StepOccurrence
+        -advance() void
+    }
+
+    class FilteringIterator {
+        <<abstract>>
+        -inner TreatmentIterator
+        #accepts(occurrence) bool
+    }
+
+    class StepKindIterator {
+        <<ConcreteIterator>>
+        -kind string
+    }
+
+    class DailyScheduleIterator {
+        <<ConcreteIterator>>
+        -day int
+    }
+
+    class StepOccurrence {
+        +step TreatmentComponent
+        +path list
+        +startsOnDay int
+        +endsOnDay int
+        +phase() string
+        +isActiveOn(day) bool
+    }
+
+    class TreatmentProtocolController {
+        <<cliente>>
+        +steps(request, key) JsonResponse
+    }
+
+    IteratorAggregate <|-- TreatmentGroup
+    TreatmentGroup <|.. TreatmentProtocol
+    TreatmentGroup <|.. TreatmentPhase
+
+    TreatmentIterator <|.. DepthFirstIterator
+    TreatmentIterator <|.. FilteringIterator
+    FilteringIterator <|-- StepKindIterator
+    FilteringIterator <|-- DailyScheduleIterator
+    FilteringIterator o-- TreatmentIterator : envuelve
+
+    TreatmentProtocol ..> DepthFirstIterator : crea
+    DepthFirstIterator --> TreatmentGroup : recorre
+    DepthFirstIterator ..> StepOccurrence : entrega
+
+    TreatmentProtocolController ..> TreatmentProtocol : foreach
+```
+
+Hay dos cosas que mirar en el diagrama.
+
+**El cliente no tiene flecha hacia ninguna fase ni paso.** Sólo conoce al
+protocolo y hace `foreach`. La forma del árbol queda escondida.
+
+**Los filtros son iteradores que envuelven a otro iterador.** «Sólo
+medicamentos» y «sólo el día 40» no saben nada de árboles: se saltan lo que no
+les sirve del iterador que tienen dentro. Por eso se combinan en cualquier orden.
+
+## ¿ Donde de usa ?
+
+> **Implementación:** el patrón Iterator está implementado en
+> `backend/app/Support/Treatments/Iterators/`. El agregado es la interfaz
+> `TreatmentGroup` (`Support/Treatments/Contracts/TreatmentGroup.php`), que
+> implementan `TreatmentProtocol` y `TreatmentPhase`. Lo usa
+> `TreatmentProtocolController::steps()`.
+
+El **agregado** se limita a fabricar su iterador. Los filtros se apilan encima:
+
+```php
+final class TreatmentProtocol implements TreatmentGroup
+{
+    /** Las fases del protocolo van una después de otra. */
+    public function runsInSequence(): bool
+    {
+        return true;
+    }
+
+    public function getIterator(): TreatmentIterator
+    {
+        return new DepthFirstIterator($this);
+    }
+
+    public function steps(?string $kind = null, ?int $day = null): TreatmentIterator
+    {
+        $iterador = $this->getIterator();
+
+        if ($kind !== null) {
+            $iterador = new StepKindIterator($iterador, $kind);
+        }
+
+        if ($day !== null) {
+            $iterador = new DailyScheduleIterator($iterador, $day);
+        }
+
+        return $iterador;
+    }
+}
+```
+
+El **iterador concreto** recorre el árbol con una **pila explícita**, no con
+recursión. Esa es la decisión de diseño clave: con recursión, el «por dónde
+iba» se guarda en la pila de llamadas de PHP y hay que recorrer el árbol entero
+de una sola vez. Con la pila dentro del objeto, el recorrido se detiene después
+de cualquier paso y se reanuda con `next()`.
+
+```php
+final class DepthFirstIterator implements TreatmentIterator
+{
+    /** @var list<IteratorFrame> */
+    private array $stack = [];
+
+    private function advance(): void
+    {
+        while ($this->stack !== []) {
+            $top = array_key_last($this->stack);
+            $frame = $this->stack[$top];
+
+            if ($frame->exhausted()) {
+                array_pop($this->stack);
+                continue;
+            }
+
+            $node = $frame->node();
+            $start = $frame->nextStart;
+            $this->stack[$top] = $frame->advancedPast($node);   // secuencial o paralelo
+
+            if ($node instanceof TreatmentGroup) {               // una fase: se baja a ella
+                $this->stack[] = new IteratorFrame(
+                    children: $node->children(),
+                    index: 0,
+                    nextStart: $start,
+                    path: [...$frame->path, $node->label()],
+                    sequential: $node->runsInSequence(),
+                );
+                continue;
+            }
+
+            $this->current = StepOccurrence::at($node, $frame->path, $start);   // una hoja: se entrega
+            return;
+        }
+
+        $this->current = null;
+    }
+}
+```
+
+Un **filtro** entero cabe en un método:
+
+```php
+final class DailyScheduleIterator extends FilteringIterator
+{
+    protected function accepts(StepOccurrence $occurrence): bool
+    {
+        return $occurrence->isActiveOn($this->day);
+    }
+}
+```
+
+Y el **cliente** queda así. No hay `children()` ni `instanceof`, y una prueba
+verifica que nunca aparezcan en ese archivo:
+
+```php
+foreach ($protocol->steps($kind, $day) as $paso) {
+    $pasos[] = $paso->toArray();
+}
+```
+
+## ¿Para qué se usa?
+
+Para preguntarle al plan de tratamiento **qué hay que hacer y cuándo**, sin
+recorrer el árbol a mano. Resultado real con el protocolo de hipertensión
+resistente:
+
+| Día | Pasos que entrega el iterador |
+|---:|---|
+| 15 | Losartán 50 mg · Hidroclorotiazida 25 mg · Control de presión arterial en consulta |
+| 40 | Espironolactona 25 mg · Potasio sérico y creatinina |
+| 40, sólo medicamentos | Espironolactona 25 mg |
+
+El control de potasio está declarado como «día 10» **de la fase 2**. El
+iterador sabe que la fase 2 empieza el día 31 porque la fase 1 duró 30 días, y
+lo ubica en el **día 40 del tratamiento**. Mirando el paso suelto no hay forma
+de saberlo.
+
+En la interfaz, la sección **Protocolos** tiene ahora el panel **«Plan día a
+día»**, con filtros por tipo de paso y por día.
+
+## ¿Por qué tiene que ser Iterator?
+
+1. **Oculta la estructura.** El cliente recibe pasos, no un árbol. Si mañana
+   las fases se guardan en otra estructura, sólo cambia el iterador.
+2. **Varios recorridos sobre la misma colección.** Profundidad, por tipo, por
+   día, y cualquier combinación. Ninguno obliga a modificar
+   `TreatmentProtocol`.
+3. **El estado del recorrido es del iterador, no del árbol.** Dos iteradores
+   pueden recorrer el mismo protocolo a la vez sin estorbarse (hay una prueba
+   para eso).
+4. **Es perezoso.** No calcula el paso siguiente hasta que se lo piden.
+
+### La pregunta que conviene tener contestada
+
+**«¿No bastaba con un `foreach` sobre `children()`?»** No: `children()`
+devuelve sólo un nivel. Para llegar a las hojas hay que recursar, y cada
+cliente acabaría escribiendo su propia recursión y su propio cálculo de días.
+El Composite y el Iterator se complementan:
+
+| Patrón | Pregunta que responde |
+|---|---|
+| **Composite** | «¿Cuánto suma todo?» Operaciones agregadas sobre el árbol completo |
+| **Iterator** | «¿Qué hay, uno por uno?» Recorrido elemento a elemento |
+
+## Pruebas del patrón Iterator
+
+| Prueba | Qué verifica |
+|---|---|
+| `TreatmentIteratorTest` (unitaria, 14) | Agregado con `foreach`, orden clínico, días calculados, subfases anidadas, filtros encadenables, iteradores independientes, recorrido reanudable, que no use recursión |
+| `TreatmentStepsTest` (integración, 6) | Endpoint completo, filtros por tipo y por día, validación de rangos, que el controlador no recorra el árbol a mano |
+
+
+## Patrón de Diseño: Mediator
+
+### ¿Por qué Mediator en este proyecto?
+
+Hasta la semana 10 el sistema **detectaba** problemas, pero no **avisaba** a
+nadie:
+
+- Una lectura crítica del glucómetro (Factory Method) quedaba guardada con
+  severidad `critical`… y ahí se quedaba.
+- Una interacción grave (Adapter) aparecía en la respuesta HTTP de quien
+  verificó la fórmula, y se perdía al cerrar la pantalla.
+
+Conectar esos módulos es fácil de hacer mal. Si el monitor de signos vitales
+llamara directamente al notificador, al expediente y al módulo de medicación,
+y el notificador llamara al expediente, y así… cada módulo acabaría conociendo
+a todos los demás. Con 4 módulos eso son hasta 12 dependencias cruzadas, y
+cualquier regla nueva obliga a tocar varios a la vez.
+
+Además, la regla más valiosa **no pertenece a ningún módulo**: *«si la glucosa
+es crítica y el paciente toma glibenclamida, avisa también al médico»*. El
+monitor de signos vitales no sabe de fármacos, y el de medicación no sabe de
+glucómetros. Esa regla es de la **coordinación** entre ambos, y el patrón
+Mediator le da un lugar propio.
+
+### Casos de uso concretos
+
+*1. Coordinación de alertas clínicas (implementado)*
+Lecturas críticas, interacciones graves, escalamiento por fármaco relacionado
+y marca de revisión del expediente.
+
+*2. Coordinación de un turno de urgencias*
+Triaje, camas y especialistas notificándose a través de un coordinador.
+
+*3. Formularios con campos interdependientes*
+Tipo de atención, triaje y consentimiento habilitándose entre sí sin
+referencias cruzadas.
+
+### SEMANA 13 - PATRON DE DISEÑO MEDIATOR
+
+## Diagrama UML
+
+```mermaid
+classDiagram
+    direction TB
+
+    class ClinicalAlertMediator {
+        <<interface Mediator>>
+        +notify(sender, event, data) void
+    }
+
+    class CareCoordinationMediator {
+        <<ConcreteMediator>>
+        -RELATED_DRUGS array
+        -vitalSigns VitalSignsMonitor
+        -medications MedicationMonitor
+        -careTeam CareTeamNotifier
+        -records RecordFlagger
+        +notify(sender, event, data) void
+        -onCriticalReading(reading) void
+        -onSevereInteraction(patientId, interaction) void
+        -onAcknowledged(alert, by) void
+    }
+
+    class AlertColleague {
+        <<abstract Colleague>>
+        #mediator ClinicalAlertMediator
+    }
+
+    class VitalSignsMonitor {
+        <<ConcreteColleague>>
+        +observe(reading) void
+    }
+
+    class MedicationMonitor {
+        <<ConcreteColleague>>
+        +observe(report, patientId) void
+        +activeMedications(patientId) list
+    }
+
+    class CareTeamNotifier {
+        <<ConcreteColleague>>
+        +raise(patientId, role, priority, title, source, detail) ClinicalAlert
+        +acknowledge(alert, by) ClinicalAlert
+        +pendingFor(patientId) int
+    }
+
+    class RecordFlagger {
+        <<ConcreteColleague>>
+        +flag(patientId, reason) void
+        +clear(patientId) void
+    }
+
+    class AuditLogger {
+        <<Singleton>>
+    }
+
+    class DeviceReadingController {
+        <<cliente>>
+    }
+    class ClinicalCareFacade {
+        <<Facade>>
+    }
+    class ClinicalAlertController {
+        <<cliente>>
+    }
+
+    ClinicalAlertMediator <|.. CareCoordinationMediator
+    AlertColleague <|-- VitalSignsMonitor
+    AlertColleague <|-- MedicationMonitor
+    AlertColleague <|-- CareTeamNotifier
+    AlertColleague <|-- RecordFlagger
+
+    AlertColleague --> ClinicalAlertMediator : sólo conoce al mediador
+    CareCoordinationMediator *-- VitalSignsMonitor
+    CareCoordinationMediator *-- MedicationMonitor
+    CareCoordinationMediator *-- CareTeamNotifier
+    CareCoordinationMediator *-- RecordFlagger
+    CareCoordinationMediator ..> AuditLogger : hce.alert.*
+
+    DeviceReadingController ..> VitalSignsMonitor : observe(lectura)
+    ClinicalCareFacade ..> MedicationMonitor : observe(reporte)
+    ClinicalAlertController ..> CareTeamNotifier : acknowledge(alerta)
+```
+
+Lo que define el patrón se ve en **qué flechas faltan**: entre los cuatro
+colegas no hay **ninguna**. Todos apuntan al mediador, y el mediador apunta a
+todos. Son N dependencias en lugar de N×(N−1).
+
+## ¿ Donde de usa ?
+
+> **Implementación:** el patrón Mediator está implementado en
+> `backend/app/Support/Alerts/`: la interfaz `ClinicalAlertMediator`, el
+> mediador concreto `CareCoordinationMediator` y los cuatro colegas en
+> `Colleagues/`. Lo informan `DeviceReadingController`,
+> `ClinicalEncounterController`, `InteractionCheckController` y
+> `ClinicalCareFacade`; las alertas se consultan y atienden en
+> `ClinicalAlertController`.
+
+Un **colega** sabe una sola cosa y avisa al mediador. El monitor de signos
+vitales ni siquiera recalcula la severidad: ya la calculó el producto del
+Factory Method.
+
+```php
+final class VitalSignsMonitor extends AlertColleague
+{
+    public function observe(DeviceReading $reading): void
+    {
+        if ($reading->patient_id === null || $reading->severity !== ReadingSeverity::Critical) {
+            return;
+        }
+
+        $this->mediator->notify($this, 'reading.critical', ['reading' => $reading]);
+    }
+}
+```
+
+El **mediador** concentra las reglas que cruzan módulos. Fíjese en la regla 1:
+**le pregunta a un colega** (medicación) para decidir **cómo reaccionan otros**
+(notificador y expediente).
+
+```php
+final class CareCoordinationMediator implements ClinicalAlertMediator
+{
+    public function notify(AlertColleague $sender, string $event, array $data = []): void
+    {
+        match ($event) {
+            'reading.critical' => $this->onCriticalReading($data['reading']),
+            'interaction.severe' => $this->onSevereInteraction($data['patient_id'], $data['interaction']),
+            'alert.acknowledged' => $this->onAcknowledged($data['alert'], $data['by']),
+        };
+    }
+
+    private function onCriticalReading(DeviceReading $reading): void
+    {
+        $relacionados = $this->relatedDrugs(
+            $reading->device_type,
+            $this->medications->activeMedications($reading->patient_id),
+        );
+
+        $this->careTeam->raise($patientId, UserRole::Enfermero, 'urgente', $titulo, 'vital_signs', $detalle);
+
+        if ($relacionados !== []) {          // escalamiento: sólo el mediador cruza ambos datos
+            $this->careTeam->raise($patientId, UserRole::Medico, 'urgente', $titulo, 'vital_signs', $detalle);
+        }
+
+        $this->records->flag($patientId, $titulo);
+    }
+
+    private function onAcknowledged(ClinicalAlert $alert, User $by): void
+    {
+        if ($this->careTeam->pendingFor($alert->patient_id) === 0) {
+            $this->records->clear($alert->patient_id);
+        }
+    }
+}
+```
+
+La comunicación va **en los dos sentidos**: cuando un enfermero atiende una
+alerta, el notificador (un colega) se lo cuenta al mediador, y el mediador
+decide si el expediente ya puede desmarcarse. El notificador nunca toca el
+expediente.
+
+## ¿Para qué se usa?
+
+Para que lo que detecta un módulo llegue a la persona correcta, con la
+prioridad correcta, sin que los módulos se conozcan entre sí.
+
+| Evento | Quién lo informa | Qué decide el mediador |
+|---|---|---|
+| Lectura **crítica** | `VitalSignsMonitor` | Alerta urgente a **enfermería** + marca el expediente |
+| … y el paciente toma un fármaco relacionado | (el mediador pregunta a `MedicationMonitor`) | **Además** escala al **médico** |
+| Interacción **grave o contraindicada** | `MedicationMonitor` | Alerta al **médico** + marca el expediente |
+| Alerta **atendida** | `CareTeamNotifier` | Si era la última pendiente, **quita la marca** |
+
+Fármacos que el mediador considera relacionados con cada dispositivo:
+
+| Dispositivo | Fármacos que pueden explicar una lectura crítica |
+|---|---|
+| Glucómetro | insulina, glibenclamida, glimepirida, gliclazida |
+| Tensiómetro | losartán, enalapril, amlodipino, hidroclorotiazida, espironolactona… |
+| Oxímetro | opioides y benzodiacepinas |
+
+En la interfaz, la sección **Alertas** muestra lo dirigido al rol conectado y
+permite atenderlo. La lista de pacientes indica qué expedientes requieren
+revisión, sin revelar el motivo, porque esa lista la ve también el rol
+administrativo.
+
+## ¿Por qué tiene que ser Mediator?
+
+1. **Los colegas no se conocen.** Una prueba lee el código de cada colega y
+   falla si menciona a otro.
+2. **La regla transversal tiene dueño.** El escalamiento por fármaco
+   relacionado no es del monitor ni del notificador: vive en el mediador, en
+   una sola constante y un solo método.
+3. **Añadir un colega es barato.** Mañana un `SmsNotifier` sólo necesita al
+   mediador; ningún otro colega cambia.
+4. **Todo queda auditado en un sitio.** El mediador registra `hce.alert.raised`
+   y `hce.alert.acknowledged` en el Singleton de auditoría.
+
+### La pregunta que conviene tener contestada
+
+**«¿Y esto no es la Facade de la semana 9?»** Los dos centralizan, pero la
+dirección de la comunicación es opuesta:
+
+| | Facade | Mediator |
+|---|---|---|
+| Dirección | **Unidireccional**: el cliente llama, la fachada orquesta | **Multidireccional**: los colegas avisan al mediador y el mediador les responde |
+| ¿Los subsistemas la conocen? | **No.** El Builder no sabe que existe `ClinicalCareFacade` | **Sí.** Cada colega guarda una referencia al mediador |
+| Propósito | Simplificar el **acceso** a un subsistema | Desacoplar la **interacción** entre pares |
+
+En este proyecto conviven: la fachada informa al monitor de medicación, que es
+un colega, y a partir de ahí el mediador toma el control.
+
+## Pruebas del patrón Mediator
+
+| Prueba | Qué verifica |
+|---|---|
+| `ClinicalAlertMediatorTest` (integración, 18) | Que los colegas no se mencionen entre sí, un mediador por petición, escalamiento sólo con fármaco vigente y relacionado, sin alertas para lecturas no críticas ni interacciones leves, alertas por rol, que la marca se retire sólo con la última alerta, 403/409 al atender, auditoría, y que la atención completa (fachada) también informe |
+
+
+## Patrón de Diseño: Memento
+
+### ¿Por qué Memento en este proyecto?
+
+El Builder de la semana 6 arma la nota de atención y **sólo la deja existir si
+está completa**. Eso es correcto, pero en la práctica deja un vacío: la nota se
+construye en una sola petición, y el médico la escribe durante quince o veinte
+minutos. En ese tiempo cambia el diagnóstico, borra un párrafo, se arrepiente y
+quiere volver a lo de hace cinco minutos. Si se le cae la sesión, lo pierde
+todo.
+
+Hacía falta un **borrador** con **deshacer**, **rehacer** y **volver a una
+versión anterior**. Había además una exigencia normativa: la **Res. 1995 de
+1999** no permite que lo registrado desaparezca sin rastro. Deshacer no puede
+ser «borrar».
+
+La tentación es que el controlador guarde copias del contenido en una tabla y
+las vuelva a escribir al deshacer. Eso rompe el encapsulamiento: cualquiera
+que lea la tabla de versiones lee la nota, y cualquiera que la escriba puede
+fabricar un estado que nunca existió. El patrón Memento separa las tres
+responsabilidades: **quién sabe fotografiarse**, **qué es una fotografía** y
+**quién las guarda**.
+
+### Casos de uso concretos
+
+*1. Borradores de nota con historial de versiones (implementado)*
+Deshacer, rehacer, volver a cualquier versión (incluso descartada) y
+registrar en la historia cuando esté completa.
+
+*2. Recuperación tras cierre inesperado*
+La última versión guardada sobrevive a una sesión caída.
+
+*3. Simulación de ajustes de dosis*
+Fotografiar la fórmula, probar cambios y volver al estado anterior.
+
+### SEMANA 13 - PATRON DE DISEÑO MEMENTO
+
+## Diagrama UML
+
+```mermaid
+classDiagram
+    direction LR
+
+    class EncounterDraft {
+        <<Originator>>
+        -content array
+        +edit(changes) list
+        +content() array
+        +save(label, changedFields) DraftMemento
+        +restore(memento) void
+    }
+
+    class DraftMemento {
+        <<Memento>>
+        -sealedState string
+        -label string
+        -changedFields list
+        -takenAt Carbon
+        +label() string
+        +changedFields() list
+        +takenAt() Carbon
+        +sealed() string
+    }
+
+    class DraftHistory {
+        <<Caretaker>>
+        -draft ClinicalDraft
+        +push(memento) ClinicalDraftVersion
+        +undo() DraftMemento
+        +redo() DraftMemento
+        +version(number) DraftMemento
+        +versions() list
+        +canUndo() bool
+        +canRedo() bool
+    }
+
+    class ClinicalDraftController {
+        <<cliente>>
+        +update(request, draft) JsonResponse
+        +undo(request, draft) JsonResponse
+        +redo(request, draft) JsonResponse
+        +restore(request, draft, version) JsonResponse
+        +finalize(request, draft) JsonResponse
+    }
+
+    class ClinicalDraftVersion {
+        <<Eloquent>>
+        +number int
+        +label string
+        +sealed_state text
+        +changed_fields json
+        +status string
+    }
+
+    class ClinicalCareFacade {
+        <<Facade>>
+        +attend(...) CareResult
+    }
+
+    EncounterDraft ..> DraftMemento : crea y sella / abre y restaura
+    DraftHistory o-- DraftMemento : guarda sin leer
+    DraftHistory --> ClinicalDraftVersion : persiste
+    ClinicalDraftController ..> EncounterDraft : save / restore
+    ClinicalDraftController ..> DraftHistory : push / undo / redo
+    ClinicalDraftController ..> ClinicalCareFacade : finalize()
+```
+
+La clave está en las **dos interfaces del memento**:
+
+- La **estrecha** (`label`, `changedFields`, `takenAt`) es la que usa el
+  cuidador. Le basta para listar, ordenar y guardar versiones.
+- La **amplia** (el estado completo) sólo la entiende el originador. En C++
+  el libro usa clases amigas para lograrlo; PHP no las tiene, así que el
+  estado viaja **sellado** (cifrado con la clave de la aplicación) y sólo
+  `EncounterDraft` sabe abrirlo.
+
+## ¿ Donde de usa ?
+
+> **Implementación:** el patrón Memento está implementado en
+> `backend/app/Support/Drafts/`: el originador `EncounterDraft`, el memento
+> `DraftMemento` y el cuidador `DraftHistory`. Lo usa
+> `ClinicalDraftController`, y se persiste en `clinical_drafts` y
+> `clinical_draft_versions`.
+
+El **originador** es el único que sabe fotografiarse y restaurarse:
+
+```php
+final class EncounterDraft
+{
+    public function save(string $label, array $changedFields = []): DraftMemento
+    {
+        return new DraftMemento(
+            sealedState: Crypt::encryptString(json_encode($this->content)),
+            label: $label,
+            changedFields: $changedFields,
+            takenAt: Carbon::now(),
+        );
+    }
+
+    public function restore(DraftMemento $memento): void
+    {
+        $estado = json_decode(Crypt::decryptString($memento->sealed()), true);
+        $this->content = $this->only($estado);    // el estado COMPLETO, no una diferencia
+    }
+}
+```
+
+El **memento** es inmutable, `final`, con todas sus propiedades `private
+readonly`, y no tiene un solo getter del contenido:
+
+```php
+final class DraftMemento
+{
+    public function __construct(
+        private readonly string $sealedState,
+        private readonly string $label,
+        private readonly array $changedFields,
+        private readonly Carbon $takenAt,
+    ) {}
+
+    public function label(): string { return $this->label; }
+    public function changedFields(): array { return $this->changedFields; }
+    public function takenAt(): Carbon { return $this->takenAt->copy(); }
+    public function sealed(): string { return $this->sealedState; }   // opaco
+}
+```
+
+El **cuidador** gestiona la pila sin leer nada ni borrar nada:
+
+```php
+final class DraftHistory
+{
+    public function push(DraftMemento $memento): ClinicalDraftVersion
+    {
+        // Lo deshecho deja de poder rehacerse: se escribió encima. Pero NO se borra.
+        $this->draft->versions()->where('status', 'undone')->update(['status' => 'discarded']);
+
+        return $this->draft->versions()->create([/* número, etiqueta, sellado, campos */]);
+    }
+
+    public function undo(): DraftMemento
+    {
+        $activas = $this->active();
+        $activas->last()->update(['status' => 'undone']);
+
+        return $this->toMemento($activas->get($activas->count() - 2));
+    }
+}
+```
+
+Y el **cliente** sólo combina las dos piezas:
+
+```php
+$originador = new EncounterDraft($borrador->content);
+$originador->restore((new DraftHistory($borrador))->undo());
+```
+
+## ¿Para qué se usa?
+
+Para escribir la nota con calma, con un historial seguro:
+
+| Acción | Endpoint | Qué pasa con las versiones |
+|---|---|---|
+| Crear borrador (opcionalmente desde una plantilla) | `POST /api/clinical-drafts` | v1 «Borrador creado» |
+| Guardar cambios | `PATCH /api/clinical-drafts/{id}` | Nueva versión: «Editó diagnósticos, plan de manejo» |
+| Deshacer | `POST …/undo` | La última pasa a `undone` |
+| Rehacer | `POST …/redo` | La deshecha vuelve a `active` |
+| Editar después de deshacer | `PATCH …` | Las `undone` pasan a `discarded`, **no se borran** |
+| Volver a la versión N | `POST …/versions/{n}/restore` | Se crea una versión **nueva**: «Restaurada desde la versión N» |
+| Registrar en la historia | `POST …/finalize` | Se valida con las **mismas reglas** que una atención normal y pasa por la **fachada → director → builder** |
+
+Ejemplo real del historial de un borrador:
+
+```
+v4  actual      Restaurada desde la versión 2
+v3  vigente     Editó plan de manejo
+v2  descartada  Editó plan de manejo
+v1  vigente     Borrador creado
+```
+
+Y lo que hay en la base de datos en la columna `sealed_state`:
+`eyJpdiI6IkV3a2...` (ni una palabra de la nota en claro).
+
+En la interfaz, la sección **Borradores** tiene el editor, los botones de
+deshacer y rehacer, y la lista de versiones con «Volver a esta versión».
+
+## ¿Por qué tiene que ser Memento?
+
+1. **Encapsulamiento.** El estado del borrador sólo lo lee y lo escribe el
+   borrador. Una prueba verifica que el controlador no use `->sealed()`, `Crypt`
+   ni `sealed_state`.
+2. **El cuidador no puede fabricar estados.** Un memento falsificado (sin el
+   sellado del originador) se rechaza al restaurar.
+3. **Restauración completa.** Volver a una versión devuelve el estado entero,
+   incluido que un campo **no existía** todavía.
+4. **Cumplimiento normativo.** Ninguna versión se borra: deshacer marca,
+   descartar marca y restaurar crea una versión nueva. Todo queda en
+   `audit_logs` (`hce.draft.*`).
+
+### La pregunta que conviene tener contestada
+
+**«¿No es lo mismo que el Prototype de la semana 7?»** Los dos copian estado,
+pero para cosas distintas:
+
+| | Prototype | Memento |
+|---|---|---|
+| Para qué copia | Para crear un objeto **nuevo** parecido a otro | Para que **el mismo** objeto vuelva atrás |
+| ¿Quién ve la copia? | Cualquiera: el clon es un objeto normal | Nadie salvo el originador: es opaca |
+| En este proyecto | `EncounterTemplate::copy()` da un punto de partida | `EncounterDraft::save()` da un punto de retorno |
+
+Y se encadenan: un borrador creado desde una plantilla usa la **copia del
+Prototype como versión 1**.
+
+## Pruebas del patrón Memento
+
+| Prueba | Qué verifica |
+|---|---|
+| `EncounterDraftMementoTest` (unitaria, 7) | Restauración completa, memento inmutable y `final`, interfaz estrecha sin contenido, sellado opaco, rechazo de mementos falsificados, edición que sólo informa cambios reales |
+| `ClinicalDraftTest` (integración, 13) | Versión inicial, etiquetas legibles, deshacer y rehacer en orden, límites, que nada se borre, volver a una versión descartada, sellado en BD, plantilla como v1, finalizar por el flujo normal, borrador incompleto rechazado, privacidad por autor, que el controlador no lea mementos |
+
+
+# Semana 14 — Patrones de comportamiento: Observer, State y Visitor
+
+La semana 13 abrió los patrones de comportamiento; esta semana los completa con
+tres que vuelven a apoyarse en lo construido:
+
+| Patrón | Módulo | Se apoya en |
+|---|---|---|
+| **Observer** | Canal de lecturas IoT con suscriptores (`Support/Iot/Observers`) | Factory Method (publica), Singleton (auditoría), Mediator (alertas) |
+| **State** | Ciclo de vida del tratamiento de un paciente (`Support/Treatments/States`) | Composite (fases), Iterator (agenda del día) |
+| **Visitor** | Costo, CarePlan FHIR y checklist del protocolo (`Support/Treatments/Visitors`) | Composite (el árbol que se visita), Abstract Factory (FHIR) |
+
+Suite tras la semana 14: **356 pruebas, 1311 aserciones**.
+
+## Patrón de Diseño: Observer
+
+### ¿Por qué Observer en este proyecto?
+
+Cada lectura de un dispositivo (glucómetro, tensiómetro, oxímetro) le
+interesa a más de un módulo. Hasta la semana 13, cada interesado estaba
+**escrito a mano** en el flujo:
+
+- la fábrica del Factory Method llamaba directamente a la auditoría,
+- el controlador llamaba directamente al mediador de alertas.
+
+Así, cada interesado nuevo obligaba a abrir la fábrica o el controlador. Esta
+semana apareció uno: **la tendencia del paciente** («tres glucosas seguidas en
+subida»). Con el diseño anterior, habría sido la tercera llamada escrita a mano
+en el mismo método.
+
+El patrón Observer invierte la relación. El que publica **no conoce** a los
+interesados: los interesados **se suscriben** y el publicador avisa a todos los
+que haya.
+
+### Casos de uso concretos
+
+*1. Difusión de lecturas IoT (implementado)*
+Auditoría, alertas clínicas y tendencias reciben cada lectura sin que la
+fábrica sepa que existen.
+
+*2. Notificación al paciente*
+Un observador que envíe un SMS al paciente cuando su lectura sale de rango.
+
+*3. Panel en tiempo real*
+Un observador que publique la lectura por WebSocket para el tablero de
+enfermería.
+
+### SEMANA 14 - PATRON DE DISEÑO OBSERVER
+
+## Diagrama UML
+
+```mermaid
+classDiagram
+    direction TB
+
+    class SplSubject {
+        <<interface PHP nativo>>
+        +attach(observer) void
+        +detach(observer) void
+        +notify() void
+    }
+
+    class SplObserver {
+        <<interface PHP nativo>>
+        +update(subject) void
+    }
+
+    class ReadingFeed {
+        <<ConcreteSubject>>
+        -observers SplObjectStorage
+        -reading DeviceReading
+        +publish(reading, request) void
+        +reading() DeviceReading
+        +lastNotified() list
+        +subscribers() list
+    }
+
+    class ReadingObserver {
+        <<abstract Observer>>
+        +update(subject) void
+        +name() string
+        #onReading(reading, feed) void
+    }
+
+    class ReadingAuditObserver {
+        <<ConcreteObserver>>
+    }
+    class CriticalReadingAlertObserver {
+        <<ConcreteObserver>>
+        -alerts CareCoordinationMediator
+    }
+    class VitalTrendObserver {
+        <<ConcreteObserver>>
+        +direction(values)$ string
+    }
+
+    class DeviceReadingFactory {
+        <<Factory Method>>
+        +ingest(payload, patientId, request) DeviceReading
+    }
+
+    class AuditLogger {
+        <<Singleton>>
+    }
+    class CareCoordinationMediator {
+        <<Mediator>>
+    }
+    class VitalTrend {
+        <<Eloquent>>
+    }
+
+    SplSubject <|.. ReadingFeed
+    SplObserver <|.. ReadingObserver
+    ReadingObserver <|-- ReadingAuditObserver
+    ReadingObserver <|-- CriticalReadingAlertObserver
+    ReadingObserver <|-- VitalTrendObserver
+
+    ReadingFeed o-- "0..*" SplObserver : suscriptores
+    DeviceReadingFactory ..> ReadingFeed : publish()
+
+    ReadingAuditObserver ..> AuditLogger
+    CriticalReadingAlertObserver ..> CareCoordinationMediator
+    VitalTrendObserver ..> VitalTrend
+```
+
+Lo que define el patrón se ve en dos flechas. **La fábrica sólo apunta al
+canal**, no a la auditoría, al mediador ni a las tendencias. **El canal apunta
+a `SplObserver`**, la interfaz, no a ningún observador concreto: no sabe
+quiénes son ni cuántos hay.
+
+## ¿ Donde de usa ?
+
+> **Implementación:** el patrón Observer está implementado en
+> `backend/app/Support/Iot/Observers/`. El sujeto es `ReadingFeed` y los
+> observadores heredan de `ReadingObserver`. La suscripción se arma en
+> `AppServiceProvider`, y quien publica es `DeviceReadingFactory::ingest()`.
+
+PHP ya trae las dos interfaces del libro, `SplSubject` y `SplObserver`. El
+**sujeto** las implementa tal cual:
+
+```php
+final class ReadingFeed implements SplSubject
+{
+    private SplObjectStorage $observers;
+
+    public function attach(SplObserver $observer): void
+    {
+        $this->observers->attach($observer);
+    }
+
+    public function detach(SplObserver $observer): void
+    {
+        $this->observers->detach($observer);
+    }
+
+    public function notify(): void
+    {
+        foreach ($this->observers as $observer) {
+            $observer->update($this);     // modelo pull: el observador pide lo que necesita
+        }
+    }
+
+    public function publish(DeviceReading $reading, ?Request $request = null): void
+    {
+        $this->reading = $reading;
+        $this->request = $request;
+        $this->notify();
+    }
+}
+```
+
+La **fábrica** pasó de llamar a la auditoría a publicar una sola vez:
+
+```php
+// Antes (semanas 4 a 13)
+AuditLogger::getInstance()->record(action: 'iot.reading.ingested', /* … */);
+// y en el controlador: $this->alerts->vitalSigns()->observe($reading);
+
+// Ahora
+app(ReadingFeed::class)->publish($record, $request);
+```
+
+Las **suscripciones** viven en un solo sitio. Añadir un interesado es añadir
+una línea:
+
+```php
+$this->app->scoped(ReadingFeed::class, function ($app) {
+    $feed = new ReadingFeed;
+    $feed->attach(new ReadingAuditObserver);
+    $feed->attach(new CriticalReadingAlertObserver($app->make(CareCoordinationMediator::class)));
+    $feed->attach(new VitalTrendObserver);
+
+    return $feed;
+});
+```
+
+Un **observador concreto** sólo escribe su reacción:
+
+```php
+final class VitalTrendObserver extends ReadingObserver
+{
+    protected function onReading(DeviceReading $reading, ReadingFeed $feed): void
+    {
+        $valores = /* últimas 3 lecturas del mismo LOINC del paciente */;
+
+        VitalTrend::updateOrCreate(
+            ['patient_id' => $reading->patient_id, 'loinc_code' => $reading->loinc_code],
+            ['direction' => self::direction($valores), 'values' => $valores, /* … */],
+        );
+    }
+}
+```
+
+## ¿Para qué se usa?
+
+Para que cada lectura llegue a todos los que la necesitan, sin que el que la
+registra tenga que saber quiénes son.
+
+| Observador | Qué hace con la lectura |
+|---|---|
+| `ReadingAuditObserver` | La registra en `audit_logs` (`iot.reading.ingested`) |
+| `CriticalReadingAlertObserver` | Se la pasa al mediador de alertas de la semana 13 |
+| `VitalTrendObserver` | Recalcula si el signo vital va en subida, en bajada o estable |
+
+La respuesta de `POST /api/device-readings` dice a quién llegó la lectura:
+
+```json
+{ "data": { "…": "…" }, "meta": { "notified": ["Auditoría", "Alertas clínicas", "Tendencias"] } }
+```
+
+En la interfaz, **Signos vitales** muestra a quién se envió cada lectura y
+una tarjeta de **Tendencias por paciente** (`GET /api/vital-trends`).
+
+## ¿Por qué tiene que ser Observer?
+
+1. **El publicador no conoce a los suscriptores.** Una prueba lee la fábrica
+   y el controlador y falla si mencionan la auditoría, el mediador o las
+   tendencias.
+2. **Suscripción en tiempo de ejecución.** `attach` y `detach` funcionan en
+   caliente; una prueba suscribe un espía, publica, lo desuscribe y comprueba
+   que no recibe la segunda lectura.
+3. **Abierto a extensión.** El observador de tendencias se añadió sin tocar ni
+   una línea del Factory Method; otra prueba añade un cuarto observador al
+   vuelo y recibe las lecturas de la API.
+
+### La pregunta que conviene tener contestada
+
+**«¿Y esto no es el Mediator de la semana 13?»** Los dos desacoplan, pero de
+forma distinta, y en este proyecto trabajan encadenados:
+
+| | Observer | Mediator |
+|---|---|---|
+| Forma | **Uno a muchos**: un sujeto difunde | **Muchos a muchos**: los colegas hablan a través de un centro |
+| ¿Hay reglas? | **No.** El sujeto avisa a todos por igual | **Sí.** «Si es crítica y toma glibenclamida, escala al médico» |
+| ¿Los receptores se coordinan? | **No.** Cada observador va por su lado | **Sí.** El mediador decide cómo reaccionan unos según otros |
+| En el proyecto | `ReadingFeed` difunde cada lectura | `CareCoordinationMediator` coordina las alertas |
+
+Uno de los observadores (`CriticalReadingAlertObserver`) es justamente el
+puente: recibe la difusión y se la entrega al mediador.
+
+## Pruebas del patrón Observer
+
+| Prueba | Qué verifica |
+|---|---|
+| `ReadingObserverTest` (integración, 12) | Interfaces nativas `SplSubject`/`SplObserver`, que fábrica y controlador no conozcan observadores, difusión a los tres suscriptores, `attach`/`detach` en caliente, observador añadido al vuelo, tendencia en subida, cálculo de dirección (5 series), lecturas sin paciente |
+| `DeviceReadingIngestionTest` y `ClinicalAlertMediatorTest` (existentes) | Que la auditoría y las alertas sigan funcionando igual, ahora como observadores |
+
+
+## Patrón de Diseño: State
+
+### ¿Por qué State en este proyecto?
+
+Hasta ahora los protocolos de tratamiento eran un **catálogo**: se podían ver,
+recorrer y verificar, pero no **asignar a un paciente** y seguir en el tiempo.
+Un tratamiento real tiene un ciclo de vida, y en cada etapa se puede hacer algo
+distinto:
+
+| Estado | Acciones permitidas | Agenda del día |
+|---|---|---|
+| **Programado** | iniciar, cancelar | no |
+| **Activo** | pasar de fase, suspender, completar, cancelar | sí |
+| **Suspendido** | reanudar, cancelar | no |
+| **Completado** | ninguna (final) | no |
+| **Cancelado** | ninguna (final) | no |
+
+La forma ingenua de programarlo es un `switch ($this->state)` dentro de **cada**
+acción. Seis acciones por cinco estados son treinta ramas repartidas en seis
+métodos. Añadir un estado («En pausa por hospitalización», por ejemplo)
+obligaría a tocar los seis. Y hay reglas que se esconden fácilmente en esa
+maraña, como que **avanzar desde la última fase significa terminar**.
+
+El patrón State da a cada estado su propia clase. El tratamiento **delega** en
+su estado actual, y es el estado el que decide qué hacer y a cuál pasar.
+
+### Casos de uso concretos
+
+*1. Ciclo de vida del tratamiento de un paciente (implementado)*
+Programado → Activo (fase N) → Suspendido / Completado / Cancelado.
+
+*2. Ciclo de vida de una cita*
+Solicitada → Confirmada → Atendida / No asistió / Cancelada.
+
+*3. Ciclo de vida de una orden de laboratorio*
+Ordenada → Muestra tomada → En proceso → Resultado disponible.
+
+### SEMANA 14 - PATRON DE DISEÑO STATE
+
+## Diagrama UML
+
+```mermaid
+classDiagram
+    direction TB
+
+    class PatientTreatment {
+        <<Context>>
+        -state string
+        -current_phase int
+        +state() TreatmentState
+        +transitionTo(next, action, actor, reason) void
+        +start(actor) void
+        +advance(actor) void
+        +suspend(actor, reason) void
+        +resume(actor) void
+        +complete(actor) void
+        +cancel(actor, reason) void
+        +today() list
+    }
+
+    class TreatmentState {
+        <<interface State>>
+        +name() string
+        +label() string
+        +isFinal() bool
+        +allowedActions() list
+        +start(t, actor) void
+        +advance(t, actor) void
+        +suspend(t, actor, reason) void
+        +resume(t, actor) void
+        +complete(t, actor) void
+        +cancel(t, actor, reason) void
+        +today(t) list
+    }
+
+    class BaseTreatmentState {
+        <<abstract>>
+        +allowedActions() list
+        +start() void
+        +suspend() void
+    }
+
+    class ScheduledState {
+        <<ConcreteState>>
+        +start(t, actor) void
+        +cancel(t, actor, reason) void
+    }
+    class ActiveState {
+        <<ConcreteState>>
+        +advance(t, actor) void
+        +suspend(t, actor, reason) void
+        +complete(t, actor) void
+        +cancel(t, actor, reason) void
+        +today(t) list
+    }
+    class SuspendedState {
+        <<ConcreteState>>
+        +resume(t, actor) void
+        +cancel(t, actor, reason) void
+    }
+    class CompletedState {
+        <<ConcreteState final>>
+        +name() string
+    }
+    class CancelledState {
+        <<ConcreteState final>>
+        +name() string
+    }
+
+    class InvalidTransitionException {
+        +action string
+        +render(request) JsonResponse
+    }
+
+    class PatientTreatmentController {
+        <<cliente>>
+        +transition(request, id, action) JsonResponse
+    }
+
+    PatientTreatment --> TreatmentState : delega en el estado actual
+    TreatmentState <|.. BaseTreatmentState
+    BaseTreatmentState <|-- ScheduledState
+    BaseTreatmentState <|-- ActiveState
+    BaseTreatmentState <|-- SuspendedState
+    BaseTreatmentState <|-- CompletedState
+    BaseTreatmentState <|-- CancelledState
+    BaseTreatmentState ..> InvalidTransitionException
+
+    ScheduledState ..> ActiveState : start
+    ActiveState ..> SuspendedState : suspend
+    SuspendedState ..> ActiveState : resume
+    ActiveState ..> CompletedState : complete / avanzar en la última fase
+    ScheduledState ..> CancelledState : cancel
+    ActiveState ..> CancelledState : cancel
+    SuspendedState ..> CancelledState : cancel
+
+    PatientTreatmentController ..> PatientTreatment
+```
+
+El diagrama de transiciones del ciclo de vida, que es lo que cada clase
+implementa:
+
+```mermaid
+stateDiagram-v2
+    [*] --> Programado : prescribir
+    Programado --> Activo : iniciar
+    Programado --> Cancelado : cancelar
+    Activo --> Activo : pasar de fase
+    Activo --> Suspendido : suspender (motivo)
+    Activo --> Completado : completar / pasar de la última fase
+    Activo --> Cancelado : cancelar (motivo)
+    Suspendido --> Activo : reanudar
+    Suspendido --> Cancelado : cancelar (motivo)
+    Completado --> [*]
+    Cancelado --> [*]
+```
+
+## ¿ Donde de usa ?
+
+> **Implementación:** el patrón State está implementado en
+> `backend/app/Support/Treatments/States/`: la interfaz `TreatmentState`, la
+> base `BaseTreatmentState` y los cinco estados concretos. El contexto es el
+> modelo `PatientTreatment` y el cliente es `PatientTreatmentController`.
+
+El **contexto** no tiene ni un condicional sobre el estado. Todas sus acciones
+delegan:
+
+```php
+class PatientTreatment extends Model
+{
+    public function suspend(User $actor, string $reason): void
+    {
+        $this->state()->suspend($this, $actor, $reason);
+    }
+
+    public function advance(User $actor): void
+    {
+        $this->state()->advance($this, $actor);
+    }
+    // start, resume, complete, cancel: igual
+}
+```
+
+La **base** rechaza todo. Así «en este estado no se puede» no se escribe en
+ningún sitio: es lo que pasa si el estado no dice lo contrario. Y
+`allowedActions()` se **deduce** de qué métodos sobreescribió cada clase, de
+modo que no puede desincronizarse del comportamiento real:
+
+```php
+abstract class BaseTreatmentState implements TreatmentState
+{
+    public function suspend(PatientTreatment $t, User $actor, string $reason): void
+    {
+        throw new InvalidTransitionException('suspend', $this);   // 409
+    }
+
+    public function allowedActions(): array
+    {
+        $reflexion = new \ReflectionClass($this);
+
+        return array_values(array_filter(
+            self::ACTIONS,
+            fn ($accion) => $reflexion->getMethod($accion)->getDeclaringClass()->getName() !== self::class,
+        ));
+    }
+}
+```
+
+Un **estado concreto** sobreescribe sólo lo que admite y decide el siguiente:
+
+```php
+final class ActiveState extends BaseTreatmentState
+{
+    public function advance(PatientTreatment $t, User $actor): void
+    {
+        // Avanzar desde la última fase es terminar: lo decide el estado.
+        if ($t->current_phase >= $t->phaseCount()) {
+            $this->complete($t, $actor);
+            return;
+        }
+
+        $t->forceFill(['current_phase' => $t->current_phase + 1, 'phase_started_at' => now()]);
+        $t->transitionTo($this, 'advance', $actor);
+    }
+
+    public function suspend(PatientTreatment $t, User $actor, string $reason): void
+    {
+        $t->forceFill(['suspended_at' => now(), 'suspension_reason' => $reason]);
+        $t->transitionTo(new SuspendedState, 'suspend', $actor, $reason);
+    }
+
+    /** ITERATOR (semana 13): los pasos de la fase actual que tocan hoy. */
+    public function today(PatientTreatment $t): array { /* $fase->steps(day: …) */ }
+}
+
+final class CompletedState extends BaseTreatmentState
+{
+    // No sobreescribe nada: rechaza todas las acciones.
+}
+```
+
+## ¿Para qué se usa?
+
+Para seguir el curso real de un tratamiento: quién lo prescribió, cuándo
+empezó, en qué fase está, qué le toca hoy al paciente, si se suspendió y por
+qué.
+
+| Endpoint | Para qué |
+|---|---|
+| `POST /api/patient-treatments` | Asignar un protocolo a un paciente (queda Programado, o Activo si `start_now`) |
+| `POST /api/patient-treatments/{id}/{action}` | `start`, `advance`, `suspend`, `resume`, `complete`, `cancel` |
+| `GET /api/patient-treatments` | Lista con `allowed_actions`, la agenda de hoy y la bitácora |
+
+Pedir una acción que el estado no admite devuelve **409** con las acciones que
+sí admite:
+
+```json
+{
+  "message": "No se puede avanzar de fase un tratamiento suspendido.",
+  "allowed_actions": ["resume", "cancel"]
+}
+```
+
+Cada transición queda en la bitácora `patient_treatment_events` y en la
+auditoría (`hce.treatment.*`), con el motivo cuando lo hay.
+
+En la interfaz, la sección nueva **Tratamientos** muestra la línea de estados,
+**sólo los botones de las acciones permitidas** (vienen de `allowed_actions`),
+lo que le toca al paciente hoy y la bitácora. Sólo el médico ve los botones;
+enfermería consulta.
+
+## ¿Por qué tiene que ser State?
+
+1. **Sin condicionales sobre el estado.** Una prueba lee el modelo y el
+   controlador y falla si aparece una comparación del tipo
+   `state === 'active'`.
+2. **Cada estado es una clase pequeña y completa.** Todo lo que significa
+   «estar suspendido» está en `SuspendedState`, y en ningún otro sitio.
+3. **Los estados finales no escriben nada.** `CompletedState` y
+   `CancelledState` no sobreescriben ningún método, y aun así lo rechazan todo.
+   Hay una prueba que lo verifica por reflexión.
+4. **Las transiciones las deciden los estados.** El controlador no sabe que
+   avanzar en la última fase completa el tratamiento: lo sabe `ActiveState`.
+
+### La pregunta que conviene tener contestada
+
+**«¿No es lo mismo que el Strategy?»** Su estructura es casi igual: un
+contexto que delega en un objeto intercambiable. La diferencia es **quién
+cambia ese objeto**:
+
+| | Strategy | State |
+|---|---|---|
+| ¿Quién elige el objeto? | El **cliente**, desde fuera | El **propio estado**, desde dentro (`transitionTo`) |
+| ¿Se conocen entre sí? | No: las estrategias son independientes | Sí: cada estado sabe a cuáles puede pasar |
+| Pregunta | «¿**Cómo** hago esto?» | «¿**Qué** puedo hacer ahora?» |
+
+## Pruebas del patrón State
+
+| Prueba | Qué verifica |
+|---|---|
+| `PatientTreatmentStateTest` (integración, 21) | Acciones admitidas por cada estado (5 estados), contexto sin condicionales, estados finales sin sobreescrituras, ciclo completo, agenda que avanza con los días (Iterator), avanzar en la última fase completa, suspender y reanudar, 409 en 5 transiciones inválidas, motivo obligatorio, bitácora y auditoría, permisos por rol |
+
+
+## Patrón de Diseño: Visitor
+
+### ¿Por qué Visitor en este proyecto?
+
+El árbol del protocolo (Composite, semana 8) tiene cinco clases: protocolo,
+fase, medicamento, control y educación. Cada operación sobre el árbol se
+escribió como un método **en las cinco clases**: `medications()`,
+`prescriptions()`, `stepCount()`, `durationDays()` y `toArray()`.
+
+Esta semana aparecieron tres operaciones nuevas:
+
+- el **costo estimado** del tratamiento para la EPS,
+- el **CarePlan FHIR** para enviar el plan a otra institución,
+- la **lista de chequeo de enfermería**.
+
+Con el diseño anterior serían quince métodos nuevos repartidos en cinco clases,
+y cada clase del árbol acabaría mezclando tarifas, formato FHIR y tareas de
+enfermería. El patrón Visitor saca cada operación a **una clase propia** y deja
+las clases del árbol cerradas.
+
+### Casos de uso concretos
+
+*1. Costo, CarePlan FHIR y checklist del protocolo (implementado)*
+Tres visitantes sobre el mismo árbol, sin tocar sus clases.
+
+*2. Validación clínica del protocolo*
+Un visitante que compruebe dosis máximas por principio activo.
+
+*3. Exportación a PDF*
+Un visitante que dibuje cada tipo de nodo con su propio formato.
+
+### SEMANA 14 - PATRON DE DISEÑO VISITOR
+
+## Diagrama UML
+
+```mermaid
+classDiagram
+    direction TB
+
+    class TreatmentComponent {
+        <<interface Element>>
+        +accept(visitor) mixed
+    }
+
+    class TreatmentProtocol {
+        <<ConcreteElement>>
+        +accept(visitor) mixed
+    }
+    class TreatmentPhase {
+        <<ConcreteElement>>
+        +accept(visitor) mixed
+    }
+    class MedicationStep {
+        <<ConcreteElement>>
+        +accept(visitor) mixed
+        +dosesPerDay() int
+    }
+    class ProcedureStep {
+        <<ConcreteElement>>
+        +accept(visitor) mixed
+    }
+    class EducationStep {
+        <<ConcreteElement>>
+        +accept(visitor) mixed
+    }
+
+    class TreatmentVisitor {
+        <<interface Visitor>>
+        +visitProtocol(p) mixed
+        +visitPhase(f) mixed
+        +visitMedication(m) mixed
+        +visitProcedure(p) mixed
+        +visitEducation(e) mixed
+    }
+
+    class TreeWalkingVisitor {
+        <<abstract>>
+        -phases list
+        +visit(root) array
+        +result() array
+        #currentPhase() string
+    }
+
+    class CostEstimateVisitor {
+        <<ConcreteVisitor>>
+        -DRUG_PRICES array
+        -PROCEDURE_FEES array
+        +visitMedication(m) mixed
+        +visitProcedure(p) mixed
+        +visitEducation(e) mixed
+    }
+    class FhirCarePlanVisitor {
+        <<ConcreteVisitor>>
+        +visitProtocol(p) mixed
+        +visitMedication(m) mixed
+    }
+    class NursingChecklistVisitor {
+        <<ConcreteVisitor>>
+        +visitMedication(m) mixed
+    }
+
+    class TreatmentReportResolver {
+        +for(report) TreeWalkingVisitor
+    }
+    class TreatmentProtocolController {
+        <<cliente>>
+        +report(request, key, report) JsonResponse
+    }
+
+    TreatmentComponent <|.. TreatmentProtocol
+    TreatmentComponent <|.. TreatmentPhase
+    TreatmentComponent <|.. MedicationStep
+    TreatmentComponent <|.. ProcedureStep
+    TreatmentComponent <|.. EducationStep
+
+    TreatmentVisitor <|.. TreeWalkingVisitor
+    TreeWalkingVisitor <|-- CostEstimateVisitor
+    TreeWalkingVisitor <|-- FhirCarePlanVisitor
+    TreeWalkingVisitor <|-- NursingChecklistVisitor
+
+    TreatmentComponent ..> TreatmentVisitor : accept()
+    TreatmentProtocolController ..> TreatmentReportResolver
+    TreatmentReportResolver ..> TreeWalkingVisitor : crea
+```
+
+Lo que define el patrón es el **doble despacho**. `$nodo->accept($visitante)`
+resuelve dos cosas a la vez: el nodo elige **qué método** del visitante se
+llama (`visitMedication`, `visitProcedure`…) y el visitante elige **qué
+operación** se hace (costo, FHIR, checklist). Ni el nodo pregunta por el
+visitante, ni el visitante pregunta por el nodo con `instanceof`.
+
+## ¿ Donde de usa ?
+
+> **Implementación:** el patrón Visitor está implementado en
+> `backend/app/Support/Treatments/Visitors/`. Los elementos son las cinco
+> clases del Composite, que implementan `accept()` a través de la interfaz
+> `TreatmentComponent`. Los visitantes concretos son `CostEstimateVisitor`,
+> `FhirCarePlanVisitor` y `NursingChecklistVisitor`, y los usa
+> `TreatmentProtocolController::report()`.
+
+Cada **elemento** gana un solo método, y nunca más tendrá que cambiar por una
+operación nueva:
+
+```php
+final class MedicationStep implements TreatmentComponent
+{
+    public function accept(TreatmentVisitor $visitor): mixed
+    {
+        return $visitor->visitMedication($this);   // el nodo dice QUÉ es
+    }
+}
+```
+
+La **base** de los visitantes recorre el árbol y lleva la cuenta de en qué fase
+está:
+
+```php
+abstract class TreeWalkingVisitor implements TreatmentVisitor
+{
+    public function visitPhase(TreatmentPhase $phase): mixed
+    {
+        $this->phases[] = $phase->label();
+
+        foreach ($phase->children() as $child) {
+            $child->accept($this);                 // doble despacho
+        }
+
+        array_pop($this->phases);
+
+        return null;
+    }
+}
+```
+
+Un **visitante concreto** aplica una regla distinta a cada tipo de nodo:
+
+```php
+final class CostEstimateVisitor extends TreeWalkingVisitor
+{
+    public function visitMedication(MedicationStep $step): mixed
+    {
+        // precio por toma × tomas al día × días
+        $tomas = $step->dosesPerDay() * $step->durationDays();
+        $this->lines[] = ['subtotal' => self::DRUG_PRICES[$clave] * $tomas, /* … */];
+
+        return null;
+    }
+
+    public function visitProcedure(ProcedureStep $step): mixed
+    {
+        // tarifa fija según el tipo: laboratorio, consulta de control…
+    }
+
+    public function visitEducation(EducationStep $step): mixed
+    {
+        // una sesión educativa
+    }
+}
+```
+
+## ¿Para qué se usa?
+
+Para obtener del mismo protocolo tres cosas para tres destinatarios distintos.
+Se piden con `GET /api/treatment-protocols/{key}/reports/{cost|fhir|checklist}`:
+
+| Visitante | Medicamento | Control | Educación |
+|---|---|---|---|
+| **Costo** (EPS) | precio × tomas/día × días | tarifa por tipo | sesión educativa |
+| **CarePlan FHIR** (otra institución) | `MedicationRequest` con `scheduledTiming` | `ServiceRequest` | `CommunicationRequest` |
+| **Checklist** (enfermería) | «Verificar adherencia a…» | «… — día N de la fase» | «Educar al paciente: …» |
+
+Resultado real del costo para el protocolo de hipertensión resistente (tarifas
+de referencia con fines académicos):
+
+| Fase | Total |
+|---|---:|
+| Fase 1 · Inducción | $ 77.100 |
+| Fase 2 · Ajuste | $ 107.000 |
+| Fase 3 · Mantenimiento | $ 66.000 |
+| **Total** | **$ 250.100** |
+
+En la interfaz, **Protocolos** tiene ahora la tarjeta **«Reportes del
+protocolo»**, con los tres reportes: tabla de costos, checklist con casillas y
+el JSON FHIR.
+
+## ¿Por qué tiene que ser Visitor?
+
+1. **Operaciones nuevas sin tocar el árbol.** Una prueba crea un cuarto
+   visitante (medicamentos por fase) en cinco líneas, sin modificar ninguna
+   clase del Composite.
+2. **Cada operación en un solo archivo.** Las tarifas están en
+   `CostEstimateVisitor` y el formato FHIR en `FhirCarePlanVisitor`; ninguna
+   clase del árbol sabe de dinero ni de FHIR.
+3. **Doble despacho, sin `instanceof`.** Otra prueba recorre los archivos de
+   los visitantes y falla si alguno pregunta por el tipo del nodo.
+4. **Un medicamento sin tarifa no se inventa.** Se marca como «sin tarifa»
+   y no suma.
+
+### La pregunta que conviene tener contestada
+
+**«¿Cuándo NO conviene el Visitor?»** Cuando las clases del árbol cambian a
+menudo. Añadir un tipo de nodo nuevo (por ejemplo `VaccineStep`) obliga a
+añadir `visitVaccine()` a **todos** los visitantes. Es el intercambio del
+patrón:
+
+| | Composite (métodos en los nodos) | Visitor |
+|---|---|---|
+| Añadir una **operación** | Tocar las 5 clases del árbol | Una clase nueva |
+| Añadir un **tipo de nodo** | Una clase nueva | Tocar todos los visitantes |
+
+En este proyecto los tipos de nodo llevan estables desde la semana 8 y las
+operaciones crecen, así que el Visitor es la elección correcta.
+
+## Pruebas del patrón Visitor
+
+| Prueba | Qué verifica |
+|---|---|
+| `TreatmentVisitorTest` (unitaria, 10) | Doble despacho en los 5 nodos, `accept` en el contrato, costo por fase y total, tomas leídas de la frecuencia, medicamento sin tarifa, CarePlan FHIR por tipo de actividad, checklist por fase, subfases anidadas, visitante nuevo sin tocar el árbol, ningún `instanceof` |
+| `TreatmentStepsTest` (integración) | Los tres reportes por la API y el rechazo de un reporte inexistente |
+
+
+# Semana 15 — Patrones de comportamiento: Command, Strategy y Template Method
+
+| Patrón | Módulo | Se apoya en |
+|---|---|---|
+| **Command** | Órdenes clínicas con anulación y ejecución diferida (`Support/Orders`) | State (receptor), Mediator (receptor), la cola de Redis |
+| **Strategy** | Interpretación de signos vitales según el paciente (`Support/Iot/Interpretation`) | Factory Method (contexto), Observer y Mediator (reciben la severidad) |
+| **Template Method** | Reportes institucionales (`Support/Reports`) | Flyweight (CIE-10), State, Singleton; antecedentes en el Factory Method y el Builder |
+
+Strategy y Template Method se presentan juntos porque resuelven lo mismo —«una
+parte del algoritmo cambia»— de formas opuestas: composición frente a herencia.
+Al final de la sección de Template Method está la comparación.
+
+Suite completa tras la semana 15: **405 pruebas, 1506 aserciones**.
+
+## Patrón de Diseño: Command
+
+### ¿Por qué Command en este proyecto?
+
+Hasta la semana 14, cuando el médico decidía algo (iniciar un protocolo,
+suspender un tratamiento, encargarle una tarea a enfermería), el sistema lo
+**ejecutaba en el acto** y la decisión no quedaba en ningún lado como objeto.
+Tres cosas eran imposibles:
+
+1. **Anular** una orden dada por error y revertir su efecto.
+2. **Diferir** una orden: «tomar potasio sérico el día 10 de la fase 2» no es
+   para hoy.
+3. Tener un **registro uniforme** de lo que se ordenó, quién lo ordenó y qué
+   produjo.
+
+Había además una pieza sin usar desde el principio: el contenedor `queue`
+(`php artisan queue:work` sobre Redis) corría en `compose.yaml` sin que
+ninguna parte del sistema le mandara trabajo.
+
+El patrón Command resuelve las tres cosas: convierte la orden en un
+**objeto**, y un objeto se puede guardar, encolar, ejecutar más tarde y deshacer.
+
+### Casos de uso concretos
+
+*1. Órdenes clínicas con anulación y ejecución diferida (implementado)*
+Iniciar protocolo, suspender tratamiento y tarea para enfermería.
+
+*2. Órdenes de laboratorio e imágenes*
+Un `OrderLabTestCommand` que cree la solicitud en el sistema del laboratorio y
+la anule si se ordenó por error.
+
+*3. Macros de atención*
+Un comando compuesto («ingreso de paciente diabético») que ejecute varias
+órdenes y las deshaga todas juntas.
+
+### SEMANA 15 - PATRON DE DISEÑO COMMAND
+
+## Diagrama UML
+
+```mermaid
+classDiagram
+    direction TB
+
+    class ClinicalCommand {
+        <<interface Command>>
+        +type()$ string
+        +label()$ string
+        +rules()$ array
+        +describe() string
+        +execute() array
+        +undo(result, reason) void
+    }
+
+    class BaseCommand {
+        <<abstract>>
+        #patient User
+        #orderer User
+        #payload array
+    }
+
+    class StartTreatmentCommand {
+        <<ConcreteCommand>>
+        +execute() array
+        +undo(result, reason) void
+    }
+    class SuspendTreatmentCommand {
+        <<ConcreteCommand>>
+        +execute() array
+        +undo(result, reason) void
+    }
+    class NursingTaskCommand {
+        <<ConcreteCommand>>
+        +execute() array
+        +undo(result, reason) void
+    }
+
+    class ClinicalOrderBook {
+        <<Invoker>>
+        +UNDO_WINDOW_HOURS int
+        +submit(type, patient, orderer, payload, executeAt) ClinicalOrder
+        +run(order) ClinicalOrder
+        +undo(order, by, reason) ClinicalOrder
+        +canUndo(order) bool
+    }
+
+    class CommandRegistry {
+        +make(type, patient, orderer, payload) ClinicalCommand
+        +fromOrder(order) ClinicalCommand
+    }
+
+    class ExecuteClinicalOrder {
+        <<Job en la cola>>
+        +orderId int
+        +handle(book) void
+    }
+
+    class ClinicalOrder {
+        <<Eloquent>>
+        +type string
+        +payload array
+        +status string
+        +result array
+    }
+
+    class PatientTreatment {
+        <<Receiver · State>>
+        +start(actor) void
+        +suspend(actor, reason) void
+        +resume(actor) void
+        +cancel(actor, reason) void
+    }
+    class CareTeamNotifier {
+        <<Receiver · Mediator>>
+        +raise(...) ClinicalAlert
+    }
+
+    class ClinicalOrderController {
+        <<Client>>
+        +store(request) JsonResponse
+        +undo(request, order) JsonResponse
+    }
+
+    ClinicalCommand <|.. BaseCommand
+    BaseCommand <|-- StartTreatmentCommand
+    BaseCommand <|-- SuspendTreatmentCommand
+    BaseCommand <|-- NursingTaskCommand
+
+    StartTreatmentCommand ..> PatientTreatment : receptor
+    SuspendTreatmentCommand ..> PatientTreatment : receptor
+    NursingTaskCommand ..> CareTeamNotifier : receptor
+
+    ClinicalOrderController ..> ClinicalOrderBook : submit / undo
+    ClinicalOrderBook ..> CommandRegistry : reconstruye el comando
+    ClinicalOrderBook ..> ClinicalCommand : execute / undo
+    ClinicalOrderBook --> ClinicalOrder : persiste
+    ClinicalOrderBook ..> ExecuteClinicalOrder : encola si es diferida
+    ExecuteClinicalOrder ..> ClinicalOrderBook : run()
+```
+
+Los cuatro papeles del patrón se leen en el diagrama:
+
+- **Cliente**: el controlador, que arma la orden.
+- **Invocador**: el libro de órdenes, que decide cuándo ejecutarla y lleva el
+  historial.
+- **Comando**: la orden, que sabe ejecutarse y deshacerse.
+- **Receptor**: el tratamiento o el equipo de enfermería, que hacen el trabajo
+  de verdad.
+
+El invocador **no tiene flechas hacia ningún comando concreto ni hacia ningún
+receptor**. Sólo llama a `execute()` y a `undo()`.
+
+## ¿ Donde de usa ?
+
+> **Implementación:** el patrón Command está implementado en
+> `backend/app/Support/Orders/`: la interfaz `ClinicalCommand`, los comandos
+> concretos en `Commands/`, el invocador `ClinicalOrderBook` y el catálogo
+> `CommandRegistry`. Las órdenes diferidas las ejecuta el job
+> `app/Jobs/ExecuteClinicalOrder.php` desde la cola de Redis. El cliente es
+> `ClinicalOrderController`.
+
+Un **comando concreto** sabe pedirle el trabajo a su receptor y cómo revertirlo:
+
+```php
+final class SuspendTreatmentCommand extends BaseCommand
+{
+    public function execute(): array
+    {
+        $tratamiento = PatientTreatment::findOrFail($this->payload['treatment_id']);
+        $tratamiento->suspend($this->orderer, $this->payload['reason']);   // receptor
+
+        return ['treatment_id' => $tratamiento->id];   // lo necesario para deshacer
+    }
+
+    public function undo(array $result, string $reason): void
+    {
+        PatientTreatment::findOrFail($result['treatment_id'])->resume($this->orderer);
+    }
+}
+```
+
+El **invocador** decide cuándo ejecutar y aplica las reglas comunes:
+
+```php
+final class ClinicalOrderBook
+{
+    public const UNDO_WINDOW_HOURS = 24;
+
+    public function submit(string $type, User $patient, User $orderer, array $payload, ?Carbon $executeAt = null): ClinicalOrder
+    {
+        $order = ClinicalOrder::create([/* tipo, paciente, parámetros, 'status' => 'scheduled' */]);
+
+        if ($executeAt?->isFuture()) {
+            // El comando viaja como DATOS por la cola de Redis.
+            ExecuteClinicalOrder::dispatch($order->id)->delay($executeAt);
+            return $order;
+        }
+
+        return $this->run($order);
+    }
+
+    public function undo(ClinicalOrder $order, User $by, string $reason): ClinicalOrder
+    {
+        if (! $this->withinWindow($order)) {
+            throw new OrderCannotBeUndoneException('… revertirla es una decisión clínica nueva, no una anulación.');
+        }
+
+        $this->registry->fromOrder($order)->undo($order->result, $reason);
+        // …
+    }
+}
+```
+
+El **job** de la cola sólo lleva el id de la orden. El comando se reconstruye
+del otro lado:
+
+```php
+class ExecuteClinicalOrder implements ShouldQueue
+{
+    public function __construct(public readonly int $orderId) {}
+
+    public function handle(ClinicalOrderBook $book): void
+    {
+        $book->run(ClinicalOrder::find($this->orderId));
+    }
+}
+```
+
+## ¿Para qué se usa?
+
+Para dar órdenes clínicas que quedan registradas, pueden esperar a su fecha y se
+pueden anular.
+
+| Orden | Receptor | Ejecutar | Deshacer |
+|---|---|---|---|
+| Iniciar protocolo | `PatientTreatment` (State) | Crea y activa el tratamiento | Lo **cancela** con «Orden anulada: …» |
+| Suspender tratamiento | `PatientTreatment` (State) | Lo suspende con motivo | Lo **reanuda** |
+| Tarea para enfermería | `CareTeamNotifier` (Mediator) | Alerta en la bandeja de enfermería | La cierra como **anulada** |
+
+Reglas del invocador, iguales para todas las órdenes:
+
+| Situación | Qué pasa |
+|---|---|
+| Orden sin fecha | Se ejecuta en el acto |
+| Orden con fecha futura | Se encola en Redis y la ejecuta el contenedor `queue` |
+| Anular una orden programada | Se **cancela** sin deshacer nada: todavía no ocurrió |
+| Anular una orden ejecutada (< 24 h) | Se llama a `undo()` del comando |
+| Anular pasadas 24 h | **409**: revertir ya es una decisión clínica nueva |
+| La orden falla al ejecutarse | Queda como `failed` con el error, sin tumbar nada |
+
+En la interfaz, la sección nueva **Órdenes** tiene el formulario (los campos
+cambian según el tipo), la opción de fecha y el historial con el botón
+**Anular**.
+
+## ¿Por qué tiene que ser Command?
+
+1. **Separa quién ordena de quién ejecuta.** Una prueba verifica que el
+   invocador y el controlador no mencionen ningún comando concreto ni ningún
+   receptor.
+2. **La orden es un objeto, así que viaja.** Se guarda en `clinical_orders`,
+   viaja por Redis como un id y se reconstruye al otro lado. Hay una prueba del
+   ciclo completo: encolar, comprobar que aún no pasó nada, ejecutar el job y
+   ver el efecto.
+3. **Deshacer sin romper las reglas del receptor.** Si el tratamiento ya se
+   canceló, «anular la suspensión» (reanudar) lo rechaza el State de la semana
+   14, y la orden sigue como ejecutada. El comando no se salta las reglas del
+   dominio.
+4. **Todo queda auditado** (`hce.order.executed`, `scheduled`, `undone`,
+   `cancelled`, `failed`).
+
+### La pregunta que conviene tener contestada
+
+**«¿Y no es lo mismo que el Memento de la semana 13?»** Los dos permiten
+deshacer, pero guardan cosas distintas:
+
+| | Memento | Command |
+|---|---|---|
+| Qué guarda | Una **foto del estado** | La **acción** y cómo revertirla |
+| Cómo deshace | Restaurando la foto entera | Ejecutando la operación inversa (`undo`) |
+| Sirve para | Un objeto que cambia mucho (un borrador) | Acciones sobre otros objetos (un tratamiento, una alerta) |
+| Bonus | — | Se puede **diferir** y **encolar** |
+
+## Pruebas del patrón Command
+
+| Prueba | Qué verifica |
+|---|---|
+| `ClinicalOrderCommandTest` (integración, 16) | Contrato `execute`/`undo`, invocador y controlador sin comandos concretos, ejecución sobre el receptor, validación por comando, anulación de cada tipo, respeto de las reglas del State al deshacer, ventana de 24 h, doble anulación, cola (encolar → ejecutar job), cancelar una orden programada, orden fallida, auditoría y permisos |
+
+
+## Patrón de Diseño: Strategy
+
+### ¿Por qué Strategy en este proyecto?
+
+Desde la semana 4, cada producto del Factory Method decide si una lectura es
+normal, de alerta o crítica, con **umbrales fijos de adulto**. Pero el mismo
+valor no significa lo mismo en todos los pacientes:
+
+| Lectura | Adulto | Otro paciente |
+|---|---|---|
+| Glucosa en ayunas 100 mg/dL | Normal | **Alerta en una gestante** (meta < 95) |
+| Glucosa 65 mg/dL | Alerta | **Crítica en un adulto mayor** (la hipoglucemia es más peligrosa) |
+| Presión 145/85 | Alerta | **Normal en un adulto mayor** (meta < 150) |
+| Presión 165/100 | Alerta | **Crítica en una gestante** (rango de preeclampsia severa) |
+| Presión 132/82 | Normal | **Alerta en un adolescente** (meta < 130/80) |
+
+Meter eso dentro de cada producto sería un
+`if ($gestante) … elseif ($mayor) … elseif ($adolescente)` en tres clases, y
+cada perfil nuevo obligaría a tocar las tres. El patrón Strategy saca cada
+**criterio completo** a su propia clase, intercambiable, y se elige uno según
+el paciente en el momento de registrar la lectura.
+
+### Casos de uso concretos
+
+*1. Interpretación de signos vitales según el paciente (implementado)*
+Adulto, gestante, adulto mayor y adolescente.
+
+*2. Cálculo de dosis*
+Dosis fija de adulto, por peso en pediatría (mg/kg) o ajustada por función
+renal (Cockcroft-Gault).
+
+*3. Priorización del triaje*
+Manchester, ESI o el triaje colombiano de la Res. 5596 de 2015, según la
+institución.
+
+### SEMANA 15 - PATRON DE DISEÑO STRATEGY
+
+## Diagrama UML
+
+```mermaid
+classDiagram
+    direction TB
+
+    class ReadingInterpretation {
+        <<interface Strategy>>
+        +key() string
+        +label() string
+        +glucose(mgPerDl, fasting) ReadingSeverity
+        +bloodPressure(systolic, diastolic) ReadingSeverity
+        +oxygenSaturation(percentage) ReadingSeverity
+        +targets() array
+    }
+
+    class AdultInterpretation {
+        <<ConcreteStrategy>>
+    }
+    class PregnancyInterpretation {
+        <<ConcreteStrategy>>
+    }
+    class ElderlyInterpretation {
+        <<ConcreteStrategy>>
+    }
+    class PediatricInterpretation {
+        <<ConcreteStrategy>>
+    }
+
+    class ClinicalReading {
+        <<Context · producto del Factory Method>>
+        +severity() ReadingSeverity
+        +interpretWith(strategy) ReadingSeverity
+    }
+    class GlucoseReading
+    class BloodPressureReading
+    class OxygenSaturationReading
+
+    class InterpretationResolver {
+        +for(patient) ReadingInterpretation
+        +catalog()$ array
+    }
+
+    class DeviceReadingFactory {
+        <<Client · Factory Method>>
+        +ingest(payload, patientId, request) DeviceReading
+    }
+
+    ReadingInterpretation <|.. AdultInterpretation
+    ReadingInterpretation <|.. PregnancyInterpretation
+    ReadingInterpretation <|.. ElderlyInterpretation
+    ReadingInterpretation <|.. PediatricInterpretation
+
+    ClinicalReading <|.. GlucoseReading
+    ClinicalReading <|.. BloodPressureReading
+    ClinicalReading <|.. OxygenSaturationReading
+    ClinicalReading ..> ReadingInterpretation : delega el juicio
+
+    InterpretationResolver ..> ReadingInterpretation : elige según el paciente
+    DeviceReadingFactory ..> InterpretationResolver : for(paciente)
+    DeviceReadingFactory ..> ClinicalReading : interpretWith(estrategia)
+```
+
+Lo que define el patrón está en una sola flecha: **el producto delega el
+juicio en la estrategia**, y la estrategia es la interfaz, no ninguna clase
+concreta. La fábrica tampoco conoce las cuatro estrategias: pide «la que toca»
+al resolver y se la pasa al producto.
+
+## ¿ Donde de usa ?
+
+> **Implementación:** el patrón Strategy está implementado en
+> `backend/app/Support/Iot/Interpretation/`: la interfaz
+> `ReadingInterpretation`, las cuatro estrategias concretas y el
+> `InterpretationResolver`. Los contextos son los productos del Factory Method
+> (`GlucoseReading`, `BloodPressureReading`, `OxygenSaturationReading`), y la
+> estrategia se elige en `DeviceReadingFactory::ingest()`.
+
+El **producto** sabe qué medir; la **estrategia** sabe cómo juzgarlo:
+
+```php
+final class GlucoseReading implements ClinicalReading
+{
+    /** Criterio por defecto: el del adulto, el mismo que hubo siempre. */
+    public function severity(): ReadingSeverity
+    {
+        return $this->interpretWith(new AdultInterpretation);
+    }
+
+    public function interpretWith(ReadingInterpretation $strategy): ReadingSeverity
+    {
+        return $strategy->glucose($this->mgPerDl, $this->fasting);
+    }
+}
+```
+
+Cada **estrategia** es un algoritmo completo:
+
+```php
+final class PregnancyInterpretation implements ReadingInterpretation
+{
+    public function glucose(float $mgPerDl, bool $fasting): ReadingSeverity
+    {
+        if ($mgPerDl < 54 || $mgPerDl > 250) {
+            return ReadingSeverity::Critical;
+        }
+
+        if ($mgPerDl < 70) {
+            return ReadingSeverity::Warning;
+        }
+
+        // Diabetes gestacional: meta en ayunas < 95, no < 126.
+        return $mgPerDl >= ($fasting ? 95.0 : 140.0) ? ReadingSeverity::Warning : ReadingSeverity::Normal;
+    }
+}
+```
+
+El **resolver** es el único sitio donde se decide qué tipo de paciente es:
+
+```php
+public function for(?User $patient): ReadingInterpretation
+{
+    $edad = $patient?->age();
+
+    return match (true) {
+        (bool) $patient?->is_pregnant => new PregnancyInterpretation,   // primero: metas más estrictas
+        $edad !== null && $edad < 18 => new PediatricInterpretation,
+        $edad !== null && $edad >= 65 => new ElderlyInterpretation,
+        default => new AdultInterpretation,
+    };
+}
+```
+
+Y la **fábrica** (el Factory Method de la semana 4) sólo cambia en dos líneas:
+
+```php
+$criterio = app(InterpretationResolver::class)->for($patientId ? User::find($patientId) : null);
+
+$record = DeviceReading::create([
+    'severity' => $reading->interpretWith($criterio),
+    'interpretation' => $criterio->key(),   // con qué criterio se juzgó
+    // …
+]);
+```
+
+## ¿Para qué se usa?
+
+Para que la criticidad de una lectura dependa del paciente al que se le tomó.
+Como la severidad es la que reciben las alertas (Mediator) y las tendencias
+(Observer), el cambio se propaga solo: **la misma presión de 165/100 no genera
+alerta en un adulto y sí en una gestante**.
+
+| Estrategia | Se elige si… | Diferencia principal con el adulto |
+|---|---|---|
+| `adult` | 18 a 64 años | — (los umbrales de siempre) |
+| `pregnancy` | `is_pregnant` | Glucosa en ayunas < 95; ≥ 160/110 es crítica; SpO₂ < 94 crítica |
+| `elderly` | 65 años o más | Meta de presión < 150; glucosa < 70 ya es crítica |
+| `pediatric` | Menor de 18 años | Presión ≥ 130/80 es alerta; glucosa en ayunas ≥ 100 es alerta |
+
+> Los umbrales son de **referencia y están simplificados** con fines
+> académicos. La estrategia pediátrica sólo cubre adolescentes, porque en niños
+> pequeños la presión se interpreta por percentiles de talla y edad.
+
+Cada lectura guarda **con qué criterio se juzgó**
+(`device_readings.interpretation`). Si mañana la paciente deja de estar
+embarazada, la lectura de hoy se sigue explicando por el criterio de hoy.
+
+| Endpoint | Para qué |
+|---|---|
+| `GET /api/reading-interpretations?patient_id=` | Las cuatro estrategias con sus metas, y cuál aplica al paciente |
+| `PATCH /api/patients/{id}/profile` | Marcar o desmarcar la gestación (sólo el médico) |
+
+En la interfaz, **Signos vitales** muestra, al elegir el paciente, con qué
+criterio se juzgará la lectura y sus metas, con la casilla **Gestante** para el
+médico. La tabla de lecturas tiene una columna nueva, **Criterio**.
+
+## ¿Por qué tiene que ser Strategy?
+
+1. **El algoritmo completo es intercambiable.** No es un parámetro (un umbral
+   distinto): cada perfil cambia la regla entera, incluso en qué dirección es
+   más estricto. El adulto mayor es más permisivo con la presión y más estricto
+   con la hipoglucemia.
+2. **Ningún condicional por perfil.** Una prueba verifica que la fábrica no
+   mencione ninguna estrategia concreta ni `is_pregnant`.
+3. **Se elige en tiempo de ejecución**, con datos del paciente que cambian (la
+   gestación).
+4. **No rompió nada.** La estrategia de adulto tiene exactamente los umbrales
+   de la semana 4; todas las pruebas de criticidad anteriores siguen pasando
+   sin cambios.
+
+## Pruebas del patrón Strategy
+
+| Prueba | Qué verifica |
+|---|---|
+| `ReadingInterpretationStrategyTest` (integración, 23) | Contrato común de las 4 estrategias, el mismo producto juzgado distinto, umbrales de adulto conservados, elección por perfil (5 perfiles, incluida gestante adolescente), sin paciente = adulto, la misma lectura en distintos pacientes (9 casos), propagación al Mediator, cambio de perfil sin reescribir lecturas pasadas, catálogo, permisos y que la fábrica no conozca estrategias concretas |
+
+
+## Patrón de Diseño: Template Method
+
+### ¿Por qué Template Method en este proyecto?
+
+**Una aclaración honesta primero:** este patrón ya estaba en el proyecto, aunque
+nunca se documentó con su nombre.
+
+- `DeviceReadingFactory::ingest()` (semana 4) es `final` y fija los pasos:
+  validar → crear el producto → guardar → publicar. Las subclases sólo rellenan
+  `makeReading()` y `payloadRules()`.
+- `EncounterDirector::construct()` (semana 6) es `final` y fija la secuencia de
+  la nota: encabezado → anamnesis → secciones propias → diagnósticos → plan →
+  cierre. Cada director rellena `assembleSpecificSections()`.
+
+Los dos son métodos plantilla. Esta semana se aplica el patrón **de forma
+explícita y completa**, incluidos los **ganchos**, en un módulo nuevo:
+**reportes institucionales**.
+
+Todo reporte de una institución de salud sigue los mismos pasos. Si cada uno
+los escribe a su manera, tarde o temprano alguien olvida uno: un reporte que no
+verifica el rol, otro que no queda auditado, otro que expone nombres al personal
+administrativo. El patrón fija **el orden de los pasos en un método que nadie
+puede redefinir**, y deja variar sólo lo que de verdad cambia entre reportes.
+
+### Casos de uso concretos
+
+*1. Reportes institucionales (implementado)*
+RIPS por diagnóstico, seguimiento de tratamientos y lecturas críticas por mes.
+
+*2. Importación de datos de otro prestador*
+Leer → validar → mapear al modelo propio → guardar → auditar, con un paso de
+mapeo distinto para FHIR, RDA o CSV.
+
+*3. Cierre de turno*
+Recoger pendientes → asignar al turno siguiente → notificar → firmar, con
+variantes por servicio.
+
+### SEMANA 15 - PATRON DE DISEÑO TEMPLATE METHOD
+
+## Diagrama UML
+
+```mermaid
+classDiagram
+    direction TB
+
+    class ClinicalReport {
+        <<AbstractClass>>
+        +generate(requester, filters) array
+        +toCsv(report)$ string
+        +key() string*
+        +title() string*
+        +description() string*
+        +columns() array*
+        #collect(filters) array*
+        +allowedRoles() list
+        #requiresAnonymization(requester) bool
+        #summarize(rows) array
+        -authorize(requester) void
+        -anonymize(rows) array
+    }
+
+    class RipsDiagnosisReport {
+        <<ConcreteClass>>
+        #collect(filters) array
+        +allowedRoles() list
+        #summarize(rows) array
+    }
+
+    class TreatmentAdherenceReport {
+        <<ConcreteClass>>
+        #collect(filters) array
+        #requiresAnonymization(requester) bool
+        #summarize(rows) array
+    }
+
+    class CriticalReadingsReport {
+        <<ConcreteClass>>
+        #collect(filters) array
+        +allowedRoles() list
+        #summarize(rows) array
+    }
+
+    class Cie10Catalog {
+        <<Flyweight>>
+    }
+    class PatientTreatment {
+        <<State>>
+    }
+    class AuditLogger {
+        <<Singleton>>
+    }
+
+    class ReportController {
+        <<cliente>>
+        +show(request, key) JsonResponse
+    }
+
+    ClinicalReport <|-- RipsDiagnosisReport
+    ClinicalReport <|-- TreatmentAdherenceReport
+    ClinicalReport <|-- CriticalReadingsReport
+
+    ClinicalReport ..> AuditLogger : paso 5, siempre
+    RipsDiagnosisReport ..> Cie10Catalog : descripción oficial
+    TreatmentAdherenceReport ..> PatientTreatment
+    ReportController ..> ClinicalReport : generate()
+```
+
+En el diagrama hay tres clases de métodos, y esa distinción es el patrón:
+
+| Tipo | Métodos | ¿La subclase…? |
+|---|---|---|
+| **Método plantilla** | `generate()` (`final`) | **No puede** redefinirlo |
+| **Operaciones abstractas** (`*`) | `collect`, `columns`, `title`, `key`, `description` | **Debe** implementarlas |
+| **Ganchos** | `allowedRoles`, `requiresAnonymization`, `summarize` | **Puede** redefinirlos; tienen un valor por defecto |
+
+## ¿ Donde de usa ?
+
+> **Implementación:** el patrón Template Method está implementado en
+> `backend/app/Support/Reports/`: la clase abstracta `ClinicalReport` y sus
+> tres subclases. Lo usa `ReportController`. Antecedentes en el proyecto:
+> `DeviceReadingFactory::ingest()` y `EncounterDirector::construct()`.
+
+El **método plantilla**:
+
+```php
+abstract class ClinicalReport
+{
+    final public function generate(User $requester, array $filters = []): array
+    {
+        $this->authorize($requester);                                   // 1. siempre
+
+        $filas = $this->collect($filters);                              // 2. ABSTRACTO
+
+        $anonimizado = $this->requiresAnonymization($requester);        // 3. GANCHO
+        if ($anonimizado) {
+            $filas = $this->anonymize($filas);
+        }
+
+        $resumen = $this->summarize($filas);                            // 4. GANCHO
+
+        AuditLogger::getInstance()->record(action: 'hce.report.generated', /* … */);   // 5. siempre
+
+        return ['title' => $this->title(), 'columns' => $this->columns(), 'rows' => $filas, /* … */];
+    }
+
+    // Ganchos con comportamiento por defecto:
+    public function allowedRoles(): array { return UserRole::cases(); }
+    protected function requiresAnonymization(User $requester): bool { return false; }
+    protected function summarize(array $rows): array { return ['total' => count($rows)]; }
+}
+```
+
+Una **subclase** sólo escribe lo suyo. El seguimiento de tratamientos redefine
+el gancho de anonimización: el médico ve nombres, el administrativo ve
+seudónimos. El paso de anonimizar lo ejecuta la plantilla; el reporte sólo dice
+**cuándo** hace falta:
+
+```php
+final class TreatmentAdherenceReport extends ClinicalReport
+{
+    protected function requiresAnonymization(User $requester): bool
+    {
+        return $requester->role !== UserRole::Medico;
+    }
+
+    protected function collect(array $filters): array
+    {
+        return PatientTreatment::query()->get()->map(fn ($t) => [
+            'patient' => $t->patient?->name,
+            'state' => $t->state()->label(),
+            // …
+        ])->all();
+    }
+}
+```
+
+## ¿Para qué se usa?
+
+Para generar los reportes de la institución, todos con las mismas garantías.
+
+| Reporte | Lo ven | Anonimiza | Fuente |
+|---|---|---|---|
+| **Diagnósticos por CIE-10 (RIPS)** | Médico, administrativo | No (filas agregadas) | Notas de atención + Flyweight CIE-10 |
+| **Seguimiento de tratamientos** | Todos | **Sí, salvo para el médico** | Tratamientos (State) |
+| **Lecturas críticas por mes** | Médico, enfermero | No (filas agregadas) | Lecturas IoT, con el criterio de la Strategy |
+
+El RIPS aprovecha el Flyweight de la semana 10: si dos médicos escribieron `I10`
+con textos distintos («Hipertensión esencial», «HTA»), el reporte los cuenta
+juntos con la **descripción oficial** del catálogo.
+
+| Endpoint | Para qué |
+|---|---|
+| `GET /api/reports` | Catálogo, con qué reportes puede ver el rol conectado |
+| `GET /api/reports/{key}` | El reporte en JSON (filtros `from`/`to` en el RIPS) |
+| `GET /api/reports/{key}?format=csv` | El mismo reporte en CSV: `toCsv()` también es `final` |
+
+En la interfaz, la sección nueva **Reportes** lista los reportes (los no
+disponibles para el rol salen deshabilitados), los muestra en una tabla y los
+descarga en CSV.
+
+## ¿Por qué tiene que ser Template Method?
+
+1. **Ningún reporte se salta un paso.** `generate()` es `final`: no existe un
+   reporte sin autorización o sin auditoría. Una prueba lo verifica por
+   reflexión en las tres subclases.
+2. **El orden es parte de la regla.** Anonimizar **antes** de resumir y de
+   auditar asegura que el nombre nunca llega al resumen ni al registro.
+3. **Las subclases son pequeñas.** Cada una escribe su consulta y sus columnas,
+   y redefine sólo los ganchos que necesita (otra prueba verifica cuáles).
+4. **Un reporte nuevo hereda gratis** la autorización, la anonimización, la
+   auditoría y la exportación CSV.
+
+### La pregunta que conviene tener contestada
+
+**«¿Por qué aquí herencia y en las lecturas Strategy?»** Los dos patrones
+resuelven «una parte del algoritmo cambia», y esta semana conviven a propósito:
+
+| | Template Method (reportes) | Strategy (lecturas) |
+|---|---|---|
+| Mecanismo | **Herencia**: la subclase rellena pasos | **Composición**: se inyecta un objeto |
+| Qué varía | **Algunos pasos** de un algoritmo fijo | **El algoritmo completo** |
+| Cuándo se elige | Al **escribir** la clase | En **tiempo de ejecución**, según el paciente |
+| Por qué aquí | El esqueleto (autorizar, auditar…) **no debe** cambiar nunca | El mismo paciente cambia de criterio (embarazo) |
+
+## Pruebas del patrón Template Method
+
+| Prueba | Qué verifica |
+|---|---|
+| `ClinicalReportTemplateTest` (integración, 10) | Clase abstracta con `generate()` y `toCsv()` `final`, operaciones abstractas frente a ganchos, qué ganchos redefine cada reporte, RIPS con descripción oficial (Flyweight), anonimización según quién pide, agrupación de lecturas críticas, roles aplicados por la plantilla, auditoría de todo reporte, CSV común, reporte inexistente |
+
+
 # UML global del proyecto
 
 ## Arquitectura por capas y módulos

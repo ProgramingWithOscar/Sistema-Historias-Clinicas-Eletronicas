@@ -3,7 +3,9 @@
 namespace App\Support\Iot;
 
 use App\Models\DeviceReading;
-use App\Support\Audit\AuditLogger;
+use App\Models\User;
+use App\Support\Iot\Interpretation\InterpretationResolver;
+use App\Support\Iot\Observers\ReadingFeed;
 use App\Support\Iot\Readings\ClinicalReading;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -58,31 +60,28 @@ abstract class DeviceReadingFactory
 
         $reading = $this->makeReading($payload);   // ← delegación a la subclase
 
+        // STRATEGY (semana 15): el criterio con que se juzga la lectura depende
+        // del paciente —gestante, adulto mayor, adolescente—. La fábrica no lo
+        // decide: pide la estrategia y se la entrega al producto.
+        $criterio = app(InterpretationResolver::class)->for($patientId ? User::find($patientId) : null);
+
         $record = DeviceReading::create([
             'device_type' => $this->deviceType(),
             'loinc_code' => $reading->loincCode(),
             'display' => $reading->display(),
             'value' => $reading->value(),
             'unit' => $reading->unit(),
-            'severity' => $reading->severity(),
+            'severity' => $reading->interpretWith($criterio),
+            'interpretation' => $criterio->key(),
             'components' => $reading->components(),
             'patient_id' => $patientId,
             'measured_at' => $payload['measured_at'] ?? now(),
         ]);
 
-        // Reutiliza el Singleton de auditoría: la lectura entra en la historia
-        // clínica, así que debe quedar trazada igual que cualquier otro acceso.
-        AuditLogger::getInstance()->record(
-            action: 'iot.reading.ingested',
-            subjectType: DeviceReading::class,
-            subjectId: $record->id,
-            metadata: [
-                'device_type' => $this->deviceType(),
-                'loinc_code' => $reading->loincCode(),
-                'severity' => $reading->severity()->value,
-            ],
-            request: $request,
-        );
+        // OBSERVER (semana 14): la fábrica ya no llama a la auditoría ni a las
+        // alertas. Publica la lectura en el canal y cada interesado suscrito
+        // —auditoría, alertas, tendencias— reacciona por su cuenta.
+        app(ReadingFeed::class)->publish($record, $request);
 
         return $record;
     }

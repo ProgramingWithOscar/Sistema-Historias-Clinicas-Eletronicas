@@ -32,13 +32,17 @@ class ClinicalRecordController extends Controller
         return response()->json([
             'data' => User::query()
                 ->orderBy('name')
-                ->get(['id', 'name', 'document_type', 'document_number'])
+                ->get(['id', 'name', 'document_type', 'document_number', 'review_required_at'])
                 ->map(fn (User $u) => [
                     'id' => $u->id,
                     'name' => $u->name,
                     'document' => $u->document_number
                         ? "{$u->document_type} {$u->document_number}"
                         : null,
+                    // La marca la pone y la quita el mediador de alertas. Aquí
+                    // sólo viaja el sí/no: el motivo es dato clínico y esta
+                    // lista la ve también el rol administrativo.
+                    'review_required' => $u->review_required_at !== null,
                 ]),
         ]);
     }

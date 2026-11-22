@@ -2,16 +2,21 @@
 import { onMounted } from 'vue'
 import AppShell from './components/AppShell.vue'
 import LoginForm from './components/LoginForm.vue'
+import AlertsView from './components/views/AlertsView.vue'
 import AuditView from './components/views/AuditView.vue'
 import CareView from './components/views/CareView.vue'
 import DeviceReadingsView from './components/views/DeviceReadingsView.vue'
+import DraftsView from './components/views/DraftsView.vue'
 import EncountersView from './components/views/EncountersView.vue'
 import InteractionsView from './components/views/InteractionsView.vue'
 import RecordView from './components/views/RecordView.vue'
 import ProtocolsView from './components/views/ProtocolsView.vue'
 import InteroperabilityView from './components/views/InteroperabilityView.vue'
+import OrdersView from './components/views/OrdersView.vue'
 import OverviewView from './components/views/OverviewView.vue'
+import ReportsView from './components/views/ReportsView.vue'
 import SessionsView from './components/views/SessionsView.vue'
+import TreatmentsView from './components/views/TreatmentsView.vue'
 import { useAuth } from './composables/useAuth'
 import { useNavigation } from './composables/useNavigation'
 
@@ -22,10 +27,15 @@ const { current } = useNavigation()
 const vistas = {
   overview: OverviewView,
   care: CareView,
+  alerts: AlertsView,
+  drafts: DraftsView,
   record: RecordView,
   readings: DeviceReadingsView,
   encounters: EncountersView,
   protocols: ProtocolsView,
+  treatments: TreatmentsView,
+  orders: OrdersView,
+  reports: ReportsView,
   interactions: InteractionsView,
   interop: InteroperabilityView,
   sessions: SessionsView,
@@ -43,15 +53,11 @@ onMounted(restore)
     <component :is="vistas[current]" :key="current" />
   </AppShell>
 
-  <main v-else class="acceso">
-    <h1>Historia Clínica Electrónica</h1>
-    <LoginForm />
-  </main>
+  <LoginForm v-else />
 </template>
 
 <style scoped>
-.cargando,
-.acceso {
+.cargando {
   min-height: 100svh;
   display: flex;
   flex-direction: column;
@@ -60,14 +66,5 @@ onMounted(restore)
   justify-content: center;
   padding: 32px 20px;
   box-sizing: border-box;
-}
-
-.acceso h1 {
-  font-size: 34px;
-  font-weight: 500;
-  letter-spacing: -0.8px;
-  text-align: center;
-  margin: 0;
-  color: var(--text-h);
 }
 </style>

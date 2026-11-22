@@ -3,6 +3,12 @@
 namespace App\Support\Treatments;
 
 use App\Support\Treatments\Contracts\TreatmentComponent;
+use App\Support\Treatments\Contracts\TreatmentGroup;
+use App\Support\Treatments\Iterators\DailyScheduleIterator;
+use App\Support\Treatments\Iterators\DepthFirstIterator;
+use App\Support\Treatments\Iterators\StepKindIterator;
+use App\Support\Treatments\Iterators\TreatmentIterator;
+use App\Support\Treatments\Visitors\TreatmentVisitor;
 
 /**
  * COMPOSITE RAÍZ: el protocolo de tratamiento completo.
@@ -18,7 +24,7 @@ use App\Support\Treatments\Contracts\TreatmentComponent;
  * opuestas: eso es lo que el patrón permite y lo que un `if` en el cliente
  * nunca sostendría.
  */
-final class TreatmentProtocol implements TreatmentComponent
+final class TreatmentProtocol implements TreatmentGroup
 {
     /** @var list<TreatmentComponent> */
     private array $children = [];
@@ -43,6 +49,53 @@ final class TreatmentProtocol implements TreatmentComponent
     public function children(): array
     {
         return $this->children;
+    }
+
+    /** Las fases del protocolo van una después de otra. */
+    public function runsInSequence(): bool
+    {
+        return true;
+    }
+
+    /**
+     * AGGREGATE (Iterator): el recorrido por defecto, en orden clínico.
+     *
+     * Permite `foreach ($protocolo as $paso)` sin saber cuántos niveles tiene el árbol.
+     */
+    public function getIterator(): TreatmentIterator
+    {
+        return new DepthFirstIterator($this);
+    }
+
+    /**
+     * Recorrido a la medida: los filtros se apilan sobre el recorrido base.
+     *
+     * Quien llama elige QUÉ quiere ver; cómo se recorre el árbol sigue siendo
+     * asunto del iterador.
+     */
+    public function steps(?string $kind = null, ?int $day = null): TreatmentIterator
+    {
+        $iterador = $this->getIterator();
+
+        if ($kind !== null) {
+            $iterador = new StepKindIterator($iterador, $kind);
+        }
+
+        if ($day !== null) {
+            $iterador = new DailyScheduleIterator($iterador, $day);
+        }
+
+        return $iterador;
+    }
+
+    public function indication(): string
+    {
+        return $this->indication;
+    }
+
+    public function evidence(): ?string
+    {
+        return $this->evidence;
     }
 
     public function key(): string
@@ -123,6 +176,12 @@ final class TreatmentProtocol implements TreatmentComponent
             'phase_count' => count($this->children),
             'medications' => $this->medications(),
         ];
+    }
+
+    /** Doble despacho: el nodo se identifica ante el visitante. */
+    public function accept(TreatmentVisitor $visitor): mixed
+    {
+        return $visitor->visitProtocol($this);
     }
 
     public function toArray(): array

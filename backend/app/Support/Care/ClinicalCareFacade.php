@@ -4,6 +4,7 @@ namespace App\Support\Care;
 
 use App\Models\ClinicalEncounter;
 use App\Models\User;
+use App\Support\Alerts\CareCoordinationMediator;
 use App\Support\Audit\AuditLogger;
 use App\Support\Encounters\EncounterDirectorResolver;
 use App\Support\Encounters\Parts\Prescription;
@@ -50,6 +51,7 @@ final class ClinicalCareFacade
         private readonly TreatmentProtocolCatalog $protocols,
         private readonly InteractionCheckerResolver $interactions,
         private readonly ClinicalExchangeFactoryResolver $exchange,
+        private readonly CareCoordinationMediator $alerts,
     ) {}
 
     /**
@@ -107,7 +109,7 @@ final class ClinicalCareFacade
         $encounter = ClinicalEncounter::fromNote($note);
         $steps[] = 'nota de atención construida y validada';
 
-        // 4. ADAPTER — verificar la fórmula.
+        // 4. ADAPTER — verificar la fórmula. Lo grave se informa al MEDIATOR.
         //
         // Se revisa la receta de hoy JUNTO CON el protocolo completo: el riesgo
         // puede estar entre lo que se entrega ahora y lo que vendrá en una fase
@@ -138,6 +140,7 @@ final class ClinicalCareFacade
             );
             $steps[] = 'alergias del paciente contrastadas con la fórmula';
         }
+        $this->alerts->medications()->observe($report, $patient->id);
 
         // 5. ABSTRACT FACTORY + DECORATOR — generar el documento, si se pidió.
         $export = null;

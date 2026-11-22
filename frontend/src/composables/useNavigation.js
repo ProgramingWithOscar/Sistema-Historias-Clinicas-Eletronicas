@@ -24,6 +24,20 @@ const sections = [
     description: 'Documenta la consulta, revisa la fórmula y genera el documento, todo de una vez.',
   },
   {
+    id: 'alerts',
+    label: 'Alertas',
+    icon: 'bell',
+    title: 'Alertas para tu rol',
+    description: 'Lecturas críticas e interacciones graves que alguien de tu equipo debe revisar.',
+  },
+  {
+    id: 'drafts',
+    label: 'Borradores',
+    icon: 'undo',
+    title: 'Borradores de notas',
+    description: 'Escribe la nota con calma: cada cambio queda guardado y puedes deshacerlo o volver a una versión anterior.',
+  },
+  {
     id: 'record',
     label: 'Expediente',
     icon: 'shield',
@@ -41,8 +55,8 @@ const sections = [
     id: 'encounters',
     label: 'Consultas',
     icon: 'note',
-    title: 'Consultas y notas clínicas',
-    description: 'Documenta la atención del paciente: motivo, diagnóstico, tratamiento y fórmula.',
+    title: 'Consultas registradas',
+    description: 'Historial de las notas clínicas ya documentadas. Para atender, usa «Atender paciente».',
   },
   {
     id: 'protocols',
@@ -50,6 +64,20 @@ const sections = [
     icon: 'tree',
     title: 'Protocolos de tratamiento',
     description: 'Planes por fases para las enfermedades más frecuentes, con revisión de seguridad.',
+  },
+  {
+    id: 'treatments',
+    label: 'Tratamientos',
+    icon: 'play',
+    title: 'Tratamientos de los pacientes',
+    description: 'Asigna un protocolo a un paciente y sigue su curso: iniciar, cambiar de fase, suspender, reanudar o terminar.',
+  },
+  {
+    id: 'orders',
+    label: 'Órdenes',
+    icon: 'send',
+    title: 'Órdenes clínicas',
+    description: 'Da órdenes ahora o para una fecha, y anúlalas si fueron un error.',
   },
   {
     id: 'interactions',
@@ -64,6 +92,13 @@ const sections = [
     icon: 'share',
     title: 'Compartir la historia clínica',
     description: 'Genera el documento para enviar a otra institución, con firma y cifrado.',
+  },
+  {
+    id: 'reports',
+    label: 'Reportes',
+    icon: 'chart',
+    title: 'Reportes institucionales',
+    description: 'RIPS, seguimiento de tratamientos y lecturas críticas, descargables en CSV.',
   },
   {
     id: 'sessions',

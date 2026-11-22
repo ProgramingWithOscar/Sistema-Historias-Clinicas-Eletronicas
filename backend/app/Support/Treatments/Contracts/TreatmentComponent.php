@@ -2,6 +2,8 @@
 
 namespace App\Support\Treatments\Contracts;
 
+use App\Support\Treatments\Visitors\TreatmentVisitor;
+
 /**
  * COMPONENT del patrón Composite (GoF).
  *
@@ -67,6 +69,14 @@ interface TreatmentComponent
 
     /** Número de pasos concretos (hojas) que cuelgan de este nodo. */
     public function stepCount(): int;
+
+    /**
+     * ELEMENT del patrón Visitor (semana 14): recibe al visitante y le dice
+     * QUÉ es llamando al método que le corresponde (`visitMedication`,
+     * `visitPhase`…). Es la mitad del doble despacho: la operación la elige el
+     * visitante, la variante la elige el nodo.
+     */
+    public function accept(TreatmentVisitor $visitor): mixed;
 
     /**
      * Representación del nodo y su descendencia.

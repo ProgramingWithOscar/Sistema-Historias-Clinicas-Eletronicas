@@ -2,6 +2,9 @@
 
 namespace App\Support\Iot\Readings;
 
+use App\Support\Iot\Interpretation\AdultInterpretation;
+use App\Support\Iot\Interpretation\ReadingInterpretation;
+
 /**
  * PRODUCTO CONCRETO: presión arterial.
  *
@@ -40,18 +43,15 @@ final class BloodPressureReading implements ClinicalReading
         return 'mm[Hg]';
     }
 
+    /** Criterio por defecto: el del adulto, el mismo que hubo siempre. */
     public function severity(): ReadingSeverity
     {
-        // Crisis hipertensiva o hipotensión con riesgo de shock.
-        if ($this->systolic >= 180 || $this->diastolic >= 120 || $this->systolic < 90) {
-            return ReadingSeverity::Critical;
-        }
+        return $this->interpretWith(new AdultInterpretation);
+    }
 
-        if ($this->systolic >= 140 || $this->diastolic >= 90) {
-            return ReadingSeverity::Warning;
-        }
-
-        return ReadingSeverity::Normal;
+    public function interpretWith(ReadingInterpretation $strategy): ReadingSeverity
+    {
+        return $strategy->bloodPressure($this->systolic, $this->diastolic);
     }
 
     public function components(): array

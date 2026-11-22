@@ -2,6 +2,8 @@
 
 namespace App\Support\Iot\Readings;
 
+use App\Support\Iot\Interpretation\ReadingInterpretation;
+
 /**
  * PRODUCTO del patrón Factory Method.
  *
@@ -38,4 +40,12 @@ interface ClinicalReading
      * @return array<string, mixed>
      */
     public function components(): array;
+
+    /**
+     * STRATEGY (semana 15): la criticidad según el perfil del paciente.
+     *
+     * El producto sabe QUÉ medir —sus propios valores—; la estrategia sabe
+     * CÓMO juzgarlos. `severity()` queda como el juicio por defecto (adulto).
+     */
+    public function interpretWith(ReadingInterpretation $strategy): ReadingSeverity;
 }

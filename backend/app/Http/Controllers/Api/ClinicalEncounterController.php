@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreClinicalEncounterRequest;
 use App\Models\ClinicalEncounter;
 use App\Models\User;
+use App\Support\Alerts\CareCoordinationMediator;
 use App\Support\Audit\AuditLogger;
 use App\Support\Encounters\EncounterDirectorResolver;
 use App\Support\Encounters\Parts\Prescription;
@@ -27,6 +28,7 @@ class ClinicalEncounterController extends Controller
     public function __construct(
         private readonly EncounterDirectorResolver $resolver,
         private readonly InteractionCheckerResolver $interactions,
+        private readonly CareCoordinationMediator $alerts,
     ) {}
 
     /** Tipos de atención disponibles y lo que exige cada uno. */
@@ -53,6 +55,11 @@ class ClinicalEncounterController extends Controller
         // fuente de interacciones (patrón Adapter). La nota ya está guardada: la
         // alerta informa al profesional, no le bloquea la atención.
         $report = $this->checkInteractions($note->prescriptions);
+
+        // MEDIATOR: si la fórmula trae una interacción grave, el monitor de
+        // medicación lo informa y el mediador alerta al médico y marca el
+        // expediente.
+        $this->alerts->medications()->observe($report, $note->patientId);
 
         AuditLogger::getInstance()->record(
             action: 'hce.encounter.created',
